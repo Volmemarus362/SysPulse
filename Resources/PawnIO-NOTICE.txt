@@ -1,0 +1,23 @@
+PawnIO Setup 2.2.0
+==================
+
+SysPulse does not modify PawnIO. The official installer is bundled unmodified
+(as permitted by its own notice) and is run only by the elevated SysPulse
+helper process, with the arguments "-install -silent", when the PawnIO driver
+is not installed yet.
+
+PawnIO is a separate open-source project, not a part of SysPulse:
+  Project:  https://github.com/namazso/PawnIO
+  Releases: https://github.com/namazso/PawnIO.Setup
+  Website:  https://pawnio.eu/
+  Version:  2.2.0
+  Asset:    PawnIO_setup.exe
+  Size:     3 410 960 bytes
+  SHA-256:  1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032
+  License:  GNU General Public License v2.0 (see PawnIO-LICENSE.txt)
+
+Corresponding source code for the GPL-licensed PawnIO components is available
+from the project's repositories linked above.
+
+The installer writes its own uninstall entry, so PawnIO can be removed later
+through Windows Settings > Installed apps (or its own uninstaller).

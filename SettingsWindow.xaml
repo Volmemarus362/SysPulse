@@ -1,0 +1,443 @@
+<Window x:Class="SysPulse.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SysPulse — Настройки"
+        Width="1000" Height="748"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="True"
+        FontFamily="Segoe UI"
+        TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <SolidColorBrush x:Key="TextBrush" Color="#F4F8FD" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#9FB0C8" />
+        <SolidColorBrush x:Key="DimBrush" Color="#71839B" />
+        <SolidColorBrush x:Key="AccentBrush" Color="#67E8F9" />
+
+        <Style x:Key="SectionLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="#7DD3FC" />
+        </Style>
+
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="10" />
+            <Setter Property="MinWidth" Value="10" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand" Focusable="False" Opacity="0">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent" /></ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand" Focusable="False" Opacity="0">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent" /></ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="ThumbBody" Background="#33475F" CornerRadius="3" Margin="2,3" />
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="ThumbBody" Property="Background" Value="#5A7898" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="ThumbBody" Property="Background" Value="#38BDF8" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CheckBoxBase" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <Border x:Name="Box" Width="20" Height="20" CornerRadius="6" Background="#0B1424" BorderBrush="#40546E" BorderThickness="1.5" VerticalAlignment="Center">
+                                <Path x:Name="Mark" Data="M 4.2,9.6 L 7.8,13.2 L 13.2,6.4" Stroke="#06121C" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed" />
+                            </Border>
+                            <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="False" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="#22D3EE" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#67E8F9" />
+                                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#7DD3FC" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="IconButton" TargetType="Button">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Foreground" Value="#A9B8CC" />
+            <Setter Property="Background" Value="#08FFFFFF" />
+            <Setter Property="BorderBrush" Value="#12FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="9" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#22FFFFFF" />
+                                <Setter Property="Foreground" Value="#F8FAFC" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#3306B6D4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="GhostButton" TargetType="Button">
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="Foreground" Value="#EAF6FF" />
+            <Setter Property="Background" Value="#17283D" />
+            <Setter Property="BorderBrush" Value="#2B4D6C" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="11" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1D3853" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#38BDF8" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#132A40" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ThemeCard" TargetType="Button">
+            <Setter Property="Height" Value="98" />
+            <Setter Property="Margin" Value="4" />
+            <Setter Property="Padding" Value="11,10,11,9" />
+            <Setter Property="Background" Value="#121D30" />
+            <Setter Property="BorderBrush" Value="#263549" />
+            <Setter Property="BorderThickness" Value="1.6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="16" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.93" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="RenderTransform">
+                                    <Setter.Value><ScaleTransform ScaleX="0.985" ScaleY="0.985" /></Setter.Value>
+                                </Setter>
+                                <Setter TargetName="Bd" Property="RenderTransformOrigin" Value="0.5,0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SegmentButton" TargetType="Button">
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Margin" Value="3" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Background" Value="#101A2B" />
+            <Setter Property="BorderBrush" Value="#233348" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#D6E0EE" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="12" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#4DB8E8" />
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.95" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModernSlider" TargetType="Slider">
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid VerticalAlignment="Center" Background="Transparent">
+                            <Border Height="5" CornerRadius="2.5" Background="#223249" Margin="8,0" />
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="5" CornerRadius="2.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                    <Border.Background>
+                                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                            <GradientStop Color="#2DD4BF" />
+                                                            <GradientStop Color="#38BDF8" Offset="0.55" />
+                                                            <GradientStop Color="#818CF8" Offset="1" />
+                                                        </LinearGradientBrush>
+                                                    </Border.Background>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent" /></ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="18" Height="18">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Grid>
+                                                    <Ellipse Fill="#38BDF8" Opacity="0.35" Margin="-3" />
+                                                    <Ellipse x:Name="Knob" Fill="#F8FAFC" Stroke="#38BDF8" StrokeThickness="2.5" />
+                                                </Grid>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Margin="12" CornerRadius="26" BorderBrush="#263750" BorderThickness="1">
+        <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#0A1120" Offset="0" />
+                <GradientStop Color="#101D32" Offset="0.48" />
+                <GradientStop Color="#0B1324" Offset="1" />
+            </LinearGradientBrush>
+        </Border.Background>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="94" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Шапка -->
+            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <StackPanel Orientation="Horizontal" Margin="28,20,0,0" VerticalAlignment="Top">
+                    <Border Width="44" Height="44" CornerRadius="14">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#2DD4BF" Offset="0" />
+                                <GradientStop Color="#38BDF8" Offset="0.52" />
+                                <GradientStop Color="#6366F1" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <Viewbox Width="26" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Path Data="M 1,12 L 5.5,12 L 8,5.5 L 11.8,19 L 15,9.3 L 17.2,12 L 23,12" Stroke="White" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                        </Viewbox>
+                    </Border>
+                    <StackPanel Margin="15,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="SYSPULSE   /   SETTINGS" FontSize="9" FontWeight="Bold" Foreground="#67E8F9" />
+                        <TextBlock x:Name="HeaderTitleText" Text="Настройки SysPulse" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,1,0,0" />
+                        <TextBlock x:Name="HeaderSubtitleText" Text="Изменения применяются сразу — виджет обновляется на лету" FontSize="10.8" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" />
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,25,70,0">
+                    <Button x:Name="LangRuButton" Style="{StaticResource SegmentButton}" Content="RU" Width="44" Height="30" Padding="0" FontSize="11" Margin="3,0" Tag="ru" Click="Language_Click" />
+                    <Button x:Name="LangEnButton" Style="{StaticResource SegmentButton}" Content="EN" Width="44" Height="30" Padding="0" FontSize="11" Margin="3,0" Tag="en" Click="Language_Click" />
+                    <Button x:Name="LangZhButton" Style="{StaticResource SegmentButton}" Content="中文" Width="50" Height="30" Padding="0" FontSize="11" Margin="3,0" Tag="zh" Click="Language_Click" />
+                </StackPanel>
+                <Button x:Name="CloseButton" Style="{StaticResource IconButton}" Content="✕" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,24,23,0" Click="Close_Click" ToolTip="Закрыть (Esc)" />
+            </Grid>
+
+            <!-- Содержимое -->
+            <Grid Grid.Row="1" Margin="30,4,30,26">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="454" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Показатели -->
+                <Border Grid.Column="0" CornerRadius="20" BorderBrush="#213249" BorderThickness="1" Padding="9,13,6,9" Margin="0,0,18,0">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#111C2E" Offset="0" />
+                            <GradientStop Color="#0D1626" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" Margin="9,1,10,9">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="3" Height="13" CornerRadius="1.5" Background="#22D3EE" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock x:Name="MetricsTitleText" Style="{StaticResource SectionLabel}" Text="ПОКАЗАТЕЛИ" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock x:Name="MetricsHintText" Text="галочка — показывать · стрелки — порядок" FontSize="9.8" Foreground="{StaticResource DimBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="MetricsPanel" Margin="0,0,2,0" />
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+
+                <!-- Правая колонка -->
+                <Border Grid.Column="1" CornerRadius="20" BorderBrush="#213249" BorderThickness="1" Padding="14,12,6,12">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#101D31" Offset="0" />
+                            <GradientStop Color="#0C1729" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="0,0,10,2">
+                            <TextBlock x:Name="FormatTitleText" Style="{StaticResource SectionLabel}" Text="ФОРМАТ ОТОБРАЖЕНИЯ" Margin="5,2,0,6" />
+                            <UniformGrid Columns="2" Margin="0,0,0,2">
+                                <Button x:Name="FormatVerticalButton" Style="{StaticResource SegmentButton}" Content="▥  Вертикальный · карточки" Height="42" Click="Format_Click" ToolTip="Компактные карточки с графиками и полосками" />
+                                <Button x:Name="FormatHorizontalButton" Style="{StaticResource SegmentButton}" Content="▤  Горизонтальный · стрелки" Height="42" Click="Format_Click" ToolTip="Широкое табло с аналоговыми шкалами и стрелками" />
+                            </UniformGrid>
+
+                            <TextBlock x:Name="ThemeSectionLabel" Style="{StaticResource SectionLabel}" Text="ДИЗАЙН · ВЕРТИКАЛЬНЫЙ" Margin="5,15,0,5" />
+                            <UniformGrid x:Name="ThemesPanel" Columns="2" />
+
+                            <TextBlock x:Name="ScaleTitleText" Style="{StaticResource SectionLabel}" Text="МАСШТАБ ВИДЖЕТА" Margin="5,15,0,2" />
+                            <Grid Margin="0,5,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="54" />
+                                </Grid.ColumnDefinitions>
+                                <Slider x:Name="ScaleSlider" Grid.Column="0" Style="{StaticResource ModernSlider}" Minimum="60" Maximum="200" SmallChange="5" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="5" ValueChanged="Scale_ValueChanged" ToolTip="Размер виджета. Также меняется колесом мыши с зажатым Ctrl над виджетом" />
+                                <Border Grid.Column="1" Background="#12253A" CornerRadius="8" Height="24" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ScaleValueText" Text="100%" FontSize="11.5" FontWeight="SemiBold" Foreground="#A5F3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </Grid>
+                            <TextBlock x:Name="ScaleHintText" Text="60–200% · Ctrl + колесо мыши над виджетом или уголок справа внизу" FontSize="9.6" Foreground="{StaticResource DimBrush}" Margin="5,4,0,0" TextWrapping="Wrap" />
+
+                            <TextBlock x:Name="BackgroundTitleText" Style="{StaticResource SectionLabel}" Text="ФОН ВИДЖЕТА" Margin="5,15,0,2" />
+                            <Grid Margin="0,5,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="54" />
+                                </Grid.ColumnDefinitions>
+                                <Slider x:Name="OpacitySlider" Grid.Column="0" Style="{StaticResource ModernSlider}" Minimum="50" Maximum="100" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="Opacity_ValueChanged" />
+                                <Border Grid.Column="1" Background="#12253A" CornerRadius="8" Height="24" VerticalAlignment="Center">
+                                    <TextBlock x:Name="OpacityValue" Text="94%" FontSize="11.5" FontWeight="SemiBold" Foreground="#A5F3FC" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </Grid>
+
+                            <Border Height="1" Background="#1D2D42" Margin="5,15,5,0" />
+                            <TextBlock x:Name="BehaviorTitleText" Style="{StaticResource SectionLabel}" Text="ПОВЕДЕНИЕ" Margin="5,13,0,8" />
+                            <CheckBox x:Name="TopmostCheck" Style="{StaticResource CheckBoxBase}" Content="Поверх всех окон" Margin="5,0,0,8" Checked="Topmost_Changed" Unchecked="Topmost_Changed" />
+                            <CheckBox x:Name="ClickThroughCheck" Style="{StaticResource CheckBoxBase}" Content="Клик-сквозь  (Ctrl+Alt+L)" Margin="5,0,0,8" Checked="ClickThrough_Changed" Unchecked="ClickThrough_Changed" />
+                            <CheckBox x:Name="CompactCheck" Style="{StaticResource CheckBoxBase}" Content="Компактная полоска: FPS · ГП · ЦП" Margin="5,0,0,8" Checked="Compact_Changed" Unchecked="Compact_Changed" ToolTip="Скрывает всё, кроме названия и трёх главных показателей. Повторное нажатие на кнопку рядом с LIVE разворачивает виджет" />
+                            <CheckBox x:Name="CompactTempsCheck" Style="{StaticResource CheckBoxBase}" Content="Температуры ГП и ЦП в компактной полоске" FontSize="11.5" Margin="24,0,0,8" Checked="CompactTemps_Changed" Unchecked="CompactTemps_Changed" />
+                            <CheckBox x:Name="HideTongueCheck" Style="{StaticResource CheckBoxBase}" Content="Язычок у верхнего края: полностью прятать виджет" Margin="5,0,0,8" Checked="HideTongue_Changed" Unchecked="HideTongue_Changed" ToolTip="Маленькая вкладка остаётся на краю экрана. Нажмите на неё, чтобы вернуть виджет. Отключите, если функция не нужна." />
+                            <CheckBox x:Name="AutoStartCheck" Style="{StaticResource CheckBoxBase}" Content="Автозапуск при входе в Windows" Margin="5,0,0,10" Checked="AutoStart_Changed" Unchecked="AutoStart_Changed" />
+                            <Button x:Name="CreateShortcutButton" Style="{StaticResource GhostButton}" Content="Создать ярлык на рабочем столе" HorizontalAlignment="Left" Margin="5,0,0,0" Click="CreateShortcut_Click" />
+                            <TextBlock x:Name="CreateShortcutStatusText" Text="" FontSize="10.2" Foreground="#7C8DA3" TextWrapping="Wrap" Margin="5,6,4,0" />
+                            <TextBlock x:Name="PollTitleText" Style="{StaticResource SectionLabel}" Text="ЧАСТОТА ОБНОВЛЕНИЯ" Margin="5,12,0,5" />
+                            <UniformGrid Columns="4" Margin="0,0,0,1">
+                                <Button x:Name="Poll250Button" Style="{StaticResource SegmentButton}" Content="250 мс" FontSize="11" Height="34" Padding="4,0" Tag="250" Click="Poll_Click" />
+                                <Button x:Name="Poll500Button" Style="{StaticResource SegmentButton}" Content="500 мс" FontSize="11" Height="34" Padding="4,0" Tag="500" Click="Poll_Click" />
+                                <Button x:Name="Poll1000Button" Style="{StaticResource SegmentButton}" Content="1 с" FontSize="11" Height="34" Padding="4,0" Tag="1000" Click="Poll_Click" />
+                                <Button x:Name="Poll2000Button" Style="{StaticResource SegmentButton}" Content="2 с" FontSize="11" Height="34" Padding="4,0" Tag="2000" Click="Poll_Click" />
+                            </UniformGrid>
+                            <TextBlock x:Name="PollHintText" TextWrapping="Wrap" FontSize="9.6" Foreground="{StaticResource DimBrush}" Margin="5,5,4,0" Text="ГП, ЦП, ОЗУ и накопители. Меньше интервал — отзывчивее графики и выше нагрузка. FPS поступает от помощника примерно раз в секунду." />
+
+                            <TextBlock x:Name="DisksTitleText" Style="{StaticResource SectionLabel}" Text="НАКОПИТЕЛИ · ЧТО ПОКАЗЫВАТЬ" Margin="5,15,0,6" />
+                            <StackPanel x:Name="DisksPanel" />
+                            <Border CornerRadius="15" BorderBrush="#1D4E6B" BorderThickness="1" Padding="14,12,14,13" Margin="2,15,2,0">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#10283E" Offset="0" />
+                                        <GradientStop Color="#101B2F" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="6" Height="6" CornerRadius="3" Background="#2DD4BF" VerticalAlignment="Center" Margin="0,0,7,0" />
+                                        <TextBlock x:Name="HelperTitleText" Text="ПОМОЩНИК ДАТЧИКОВ" FontSize="9.5" FontWeight="Bold" Foreground="#7DD3FC" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="HelperInfoText" TextWrapping="Wrap" FontSize="10.8" Foreground="#A9BCD2" LineHeight="16.5" Margin="0,7,0,0"
+                                               Text="Это сам SysPulse, запущенный отдельно с правами администратора. Без этих прав Windows не отдаёт температуру процессора, платы и SSD, а также FPS в играх. Нажмите кнопку — подтвердите запрос UAC, и показатели появятся." />
+                                    <Button x:Name="HelperButton" Style="{StaticResource GhostButton}" Content="Запустить с правами администратора" HorizontalAlignment="Left" Margin="0,10,0,0" Click="HelperButton_Click" />
+                                    <TextBlock x:Name="HelperStatusText" TextWrapping="Wrap" FontSize="10.3" Foreground="#7C8DA3" Margin="0,8,0,0" Text="Помощник не запущен" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>
