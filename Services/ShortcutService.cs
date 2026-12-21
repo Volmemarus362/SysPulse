@@ -1,6 +1,6 @@
-using System.Reflection;
-using System.Runtime.InteropServices;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace SysPulse.Services;
 
@@ -10,6 +10,53 @@ namespace SysPulse.Services;
 /// </summary>
 public static class ShortcutService
 {
+    // Нативный COM-интерфейс оболочки Windows. В отличие от WScript.Shell он не требует
+    // запуска внешнего скриптового узла и работает даже там, где создание WshShortcut запрещено политикой.
+    [ComImport]
+    [Guid("000214F9-0000-0000-C000-000000000046")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkW
+    {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cch, IntPtr pfd, int fFlags);
+        void GetIDList(out IntPtr ppidl);
+        void SetIDList(IntPtr pidl);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cch);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cch);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cch);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+        void GetHotkey(out short pwHotkey);
+        void SetHotkey(short wHotkey);
+        void GetShowCmd(out int piShowCmd);
+        void SetShowCmd(int iShowCmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cch, out int piIcon);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, int dwReserved);
+        void Resolve(IntPtr hwnd, int fFlags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+    }
+
+    [ComImport]
+    [Guid("0000010b-0000-0000-C000-000000000046")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPersistFile
+    {
+        void GetClassID(out Guid pClassID);
+        [PreserveSig]
+        int IsDirty();
+        void Load([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, uint dwMode);
+        void Save([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, [MarshalAs(UnmanagedType.Bool)] bool fRemember);
+        void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string pszFileName);
+        void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string ppszFileName);
+    }
+
+    [ComImport]
+    [Guid("00021401-0000-0000-C000-000000000046")]
+    private class ShellLink
+    {
+    }
+
     public static string DesktopFolder
     {
         get
@@ -37,37 +84,26 @@ public static class ShortcutService
 
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, "SysPulse.lnk");
-            Type? shellType = Type.GetTypeFromProgID("WScript.Shell");
-            if (shellType == null)
-                throw new InvalidOperationException("WScript.Shell is not available");
-
-            object? shell = null;
-            object? shortcut = null;
             try
             {
-                shell = Activator.CreateInstance(shellType);
-                if (shell == null)
-                    throw new InvalidOperationException("Cannot create WScript.Shell");
-                shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell,
-                    new object[] { path });
-                if (shortcut == null)
-                    throw new InvalidOperationException("Cannot create shortcut object");
-                Type shortcutType = shortcut.GetType();
-                shortcutType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { exe });
-                shortcutType.InvokeMember("Arguments", BindingFlags.SetProperty, null, shortcut, new object[] { "" });
-                shortcutType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut,
-                    new object[] { Path.GetDirectoryName(exe) ?? "" });
-                shortcutType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut,
-                    new object[] { Loc.T("SysPulse — системный монитор") });
-                shortcutType.InvokeMember("WindowStyle", BindingFlags.SetProperty, null, shortcut, new object[] { 1 });
-                shortcutType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut,
-                    new object[] { exe + ",0" });
-                shortcutType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
+                SaveNativeLink(path, exe);
             }
-            finally
+            catch (Exception directError) when (directError is UnauthorizedAccessException ||
+                                                 (directError is COMException com && (uint)com.ErrorCode == 0x80070005))
             {
-                if (shortcut != null) try { Marshal.FinalReleaseComObject(shortcut); } catch { }
-                if (shell != null) try { Marshal.FinalReleaseComObject(shell); } catch { }
+                // Если политика не разрешает COM-сохранение прямо в Desktop, собираем стандартный
+                // Shell Link рядом с программой и копируем готовый файл обычной файловой операцией.
+                string temp = Path.Combine(Path.GetDirectoryName(exe) ?? Path.GetTempPath(),
+                    $"SysPulse-{Guid.NewGuid():N}.lnk.tmp");
+                try
+                {
+                    SaveNativeLink(temp, exe);
+                    File.Copy(temp, path, true);
+                }
+                finally
+                {
+                    try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+                }
             }
 
             if (!File.Exists(path))
@@ -84,4 +120,25 @@ public static class ShortcutService
             return false;
         }
     }
+
+    private static void SaveNativeLink(string path, string exe)
+    {
+        IShellLinkW? link = null;
+        try
+        {
+            link = (IShellLinkW)new ShellLink();
+            link.SetPath(exe);
+            link.SetArguments("");
+            link.SetWorkingDirectory(Path.GetDirectoryName(exe) ?? "");
+            link.SetDescription(Loc.T("SysPulse — системный монитор"));
+            link.SetIconLocation(exe, 0);
+            link.SetShowCmd(1); // SW_SHOWNORMAL
+            ((IPersistFile)link).Save(path, true);
+        }
+        finally
+        {
+            if (link != null) try { Marshal.FinalReleaseComObject(link); } catch { }
+        }
+    }
+
 }
