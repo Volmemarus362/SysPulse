@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Windows;
@@ -28,6 +29,7 @@ public sealed class ControlCenterWindow : Window
     private readonly Action _apply;
     private readonly Action _openSettings;
     private readonly Action _requestHelper;
+    private readonly Action<string>? _installUpdate;
     private readonly DispatcherTimer _timer;
     private readonly WirelessBatteryService _wirelessBatteries = new();
     private bool _batteryBusy;
@@ -88,7 +90,7 @@ public sealed class ControlCenterWindow : Window
     private int _tick;
 
     public ControlCenterWindow(MonitorService monitor, HistoryJournal journal, SessionAnalyzer sessions,
-        AppSettings settings, Action apply, Action openSettings, Action? requestHelper = null)
+        AppSettings settings, Action apply, Action openSettings, Action? requestHelper = null, Action<string>? installUpdate = null)
     {
         ApplyPalette(string.Equals(settings.UiStyle, "classic", StringComparison.OrdinalIgnoreCase));
         _monitor = monitor;
@@ -98,6 +100,7 @@ public sealed class ControlCenterWindow : Window
         _apply = apply;
         _openSettings = openSettings;
         _requestHelper = requestHelper ?? openSettings;
+        _installUpdate = installUpdate;
         _lhmFans = new FanControlService(_monitor.Helper);
 
         Title = "SysPulse — Центр управления";
@@ -918,6 +921,7 @@ public sealed class ControlCenterWindow : Window
     {
         var panel = new StackPanel();
         panel.Children.Add(PageTitle("Быстрые настройки", "Применяются сразу и сохраняются в settings.json. Полный набор параметров — в основном окне настроек."));
+        panel.Children.Add(BuildUpdatesCard());
         var card2 = Card(new StackPanel());
         var sp2 = (StackPanel)card2.Child;
         sp2.Children.Add(Section("ТРЕЙ И ГОРЯЧИЕ КЛАВИШИ"));
@@ -957,7 +961,127 @@ public sealed class ControlCenterWindow : Window
         panel.Children.Add(card3);
         return Scroll(panel);
     }
+    private FrameworkElement BuildUpdatesCard()
+    {
+        var sp = new StackPanel();
+        sp.Children.Add(Section("ОБНОВЛЕНИЯ SYSPULSE"));
+        string current = UpdateCheckResult.Format(UpdateService.CurrentVersion);
+        _updateStatus = new TextBlock
+        {
+            Text = $"Установлена версия {current}. Кнопка проверит последний релиз на GitHub.",
+            Foreground = Muted, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
+        };
+        sp.Children.Add(_updateStatus);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        _updateCheckButton = MakeButton("Проверить обновления", (_, _) => _ = CheckUpdatesAsync());
+        buttons.Children.Add(_updateCheckButton);
+        _updateInstallButton = MakeButton("Скачать и установить", (_, _) => _ = InstallUpdateAsync());
+        _updateInstallButton.Margin = new Thickness(10, 0, 0, 0);
+        _updateInstallButton.Background = Solid("#0E3B4E");
+        _updateInstallButton.BorderBrush = Cyan;
+        _updateInstallButton.Foreground = Solid("#ECFEFF");
+        _updateInstallButton.Visibility = Visibility.Collapsed;
+        buttons.Children.Add(_updateInstallButton);
+        var releases = MakeButton("Открыть релизы на GitHub", (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo(_updateInfo?.ReleaseUrl ?? UpdateService.ReleasesPage) { UseShellExecute = true }); } catch { }
+        });
+        releases.Margin = new Thickness(10, 0, 0, 0);
+        buttons.Children.Add(releases);
+        sp.Children.Add(buttons);
+        _updateNotes = new TextBlock
+        {
+            Foreground = Ink, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0),
+            Visibility = Visibility.Collapsed, LineHeight = 18,
+        };
+        sp.Children.Add(_updateNotes);
+        return Card(sp);
+    }
+
+    private async Task CheckUpdatesAsync()
+    {
+        if (_updateBusy) return;
+        _updateBusy = true;
+        if (_updateCheckButton != null) _updateCheckButton.IsEnabled = false;
+        if (_updateInstallButton != null) _updateInstallButton.Visibility = Visibility.Collapsed;
+        if (_updateNotes != null) _updateNotes.Visibility = Visibility.Collapsed;
+        if (_updateStatus != null) { _updateStatus.Text = "Проверяем GitHub Releases…"; _updateStatus.Foreground = Muted; }
+        try
+        {
+            var info = await UpdateService.CheckAsync();
+            _updateInfo = info;
+            if (_updateStatus != null)
+            {
+                _updateStatus.Text = info.Message;
+                _updateStatus.Foreground = !info.Ok ? Bad : info.UpdateAvailable ? Good : Muted;
+            }
+            if (info.Ok && info.UpdateAvailable)
+            {
+                bool canInstall = info.Installer != null && info.Checksums != null;
+                if (_updateInstallButton != null)
+                {
+                    _updateInstallButton.Content = $"Установить {info.LatestText}";
+                    _updateInstallButton.Visibility = canInstall ? Visibility.Visible : Visibility.Collapsed;
+                }
+                if (_updateNotes != null)
+                {
+                    string notes = UpdateService.NotesPreview(info);
+                    string head = string.IsNullOrWhiteSpace(notes) ? "" : "\n\nЧто нового:\n" + notes;
+                    _updateNotes.Text = (canInstall
+                        ? "Установщик будет скачан с GitHub, проверен по SHA-256, после чего SysPulse закроется, обновится и запустится заново."
+                        : "EXE-установщик для этой версии пока не приложен к релизу — его можно скачать со страницы релиза.") + head;
+                    _updateNotes.Visibility = Visibility.Visible;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_updateStatus != null) { _updateStatus.Text = "Ошибка проверки: " + ex.Message; _updateStatus.Foreground = Bad; }
+        }
+        finally
+        {
+            _updateBusy = false;
+            if (_updateCheckButton != null) _updateCheckButton.IsEnabled = true;
+        }
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        if (_updateBusy || _updateInfo is not { Ok: true, UpdateAvailable: true } info || info.Installer == null) return;
+        var answer = MessageBox.Show(this,
+            $"Скачать и установить SysPulse {info.LatestText}?\n\nТекущая версия будет закрыта, установщик заменит файлы и запустит новую версию. Настройки сохранятся.",
+            "SysPulse · обновление", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+        _updateBusy = true;
+        if (_updateCheckButton != null) _updateCheckButton.IsEnabled = false;
+        if (_updateInstallButton != null) _updateInstallButton.IsEnabled = false;
+        try
+        {
+            if (_updateStatus != null) { _updateStatus.Text = "Скачиваем установщик с GitHub… 0%"; _updateStatus.Foreground = Cyan; }
+            var progress = new Progress<double>(pct =>
+            {
+                if (_updateStatus != null) _updateStatus.Text = $"Скачиваем установщик с GitHub… {pct:0}%";
+            });
+            string path = await UpdateService.DownloadInstallerAsync(info, progress);
+            if (_updateStatus != null) { _updateStatus.Text = "SHA-256 подтверждён. Запускаем установщик…"; _updateStatus.Foreground = Good; }
+            if (_installUpdate != null) _installUpdate(path);
+            else UpdateService.ScheduleInstaller(path);
+        }
+        catch (Exception ex)
+        {
+            if (_updateStatus != null) { _updateStatus.Text = "Не удалось установить обновление: " + ex.Message; _updateStatus.Foreground = Bad; }
+            _updateBusy = false;
+            if (_updateCheckButton != null) _updateCheckButton.IsEnabled = true;
+            if (_updateInstallButton != null) _updateInstallButton.IsEnabled = true;
+        }
+    }
     private TextBlock? _hkStatus;
+    private TextBlock? _updateStatus;
+    private TextBlock? _updateNotes;
+    private Button? _updateCheckButton;
+    private Button? _updateInstallButton;
+    private UpdateCheckResult? _updateInfo;
+    private bool _updateBusy;
     private FrameworkElement HotkeyRow(string label, string value, Action<string> set)
     {
         var row = FormRow(label);

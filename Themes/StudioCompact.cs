@@ -32,6 +32,7 @@ internal static class StudioCompact
     {
         public double Tile, ValueFont, TempFont, LabelFont, Gap, IconGap, TempGap, Start, Total;
         public double FpsW, GpuW, CpuW, HidW;
+        public List<(WirelessBatteryInfo Device, double Width)> Devices = new();
         public bool ShowClock, Brand;
         public double ClockX, ClockW, ContentRight;
     }
@@ -56,18 +57,17 @@ internal static class StudioCompact
     private static string GpuTempText(SensorSnapshot s) => s.GpuOk ? Fmt.N(s.GpuTemp) + "°" : "—";
     private static string CpuTempText(SensorSnapshot s) => s.CpuTempC.HasValue ? Fmt.N(s.CpuTempC.Value) + "°" : "—";
     private static string FpsMain(SensorSnapshot s) => s.FpsOk ? Fmt.N(Math.Round(s.Fps)) : "—";
-    private static WirelessBatteryInfo? Battery(SensorSnapshot s) => s.WirelessBatteries.FirstOrDefault(b => b.ReportsLevel);
-    private static string HidMain(SensorSnapshot s)
+    private static string DeviceLabel(WirelessBatteryInfo device) => Loc.T(device.DeviceKind switch
     {
-        var levels = s.WirelessBatteries.Where(b => b.ReportsLevel).Select(b => b.Percent!.Value + "%").ToArray();
-        if (levels.Length == 0) return "—";
-        // В компактной полоске несколько устройств записываются плотнее: 95/64/22%.
-        return levels.Length == 1 ? levels[0] : string.Join("/", levels.Select(v => v.TrimEnd('%'))) + "%";
-    }
+        "keyboard" => "КЛАВИАТУРА",
+        "headphones" => "НАУШНИКИ",
+        _ => "МЫШЬ",
+    });
 
     private static double TextW(Painter p, string text, double size, FontWeight w, string fam) => p.MakeText(text, size, Painter.Br(Colors.White), w, fam).Width;
 
-    private static Layout MeasureLayout(Painter p, StudioLook k, double w, double h, StudioHeader hd, SensorSnapshot s, Metrics m, double scale, bool clockEnabled)
+    private static Layout MeasureLayout(Painter p, StudioLook k, double h, StudioHeader hd, SensorSnapshot s, Metrics m,
+        IReadOnlyList<WirelessBatteryInfo> batteries, int shown, int first, double scale, bool clockEnabled)
     {
         double tile = Math.Clamp(h * 0.485, 20.5, 28.5) * scale;
         double valFont = Math.Clamp(h * 0.30, 12.8, 17.2) * scale;
@@ -88,8 +88,21 @@ internal static class StudioCompact
         string? ctemp = m.CpuLoad && m.CpuTemp ? CpuTempText(s) : null;
         double gpuW = m.Gpu ? W(GpuMain(s, m), "GPU", gTemp) : 0;
         double cpuW = m.Cpu ? W(CpuMain(s, m), "CPU", ctemp) : 0;
-        double hidW = m.Hid ? W(HidMain(s), "HID", null) : 0;
-        int count = (m.Fps ? 1 : 0) + (m.Gpu ? 1 : 0) + (m.Cpu ? 1 : 0) + (m.Hid ? 1 : 0);
+        var devices = new List<(WirelessBatteryInfo Device, double Width)>();
+        double hidW = 0;
+        if (m.Hid && batteries.Count == 0)
+            hidW = W("—", "HID", null);
+        else if (batteries.Count > 0)
+        {
+            for (int i = 0; i < shown; i++)
+            {
+                var device = batteries[(first + i) % batteries.Count];
+                double dw = W((device.Percent ?? 0) + "%", DeviceLabel(device), null);
+                devices.Add((device, dw));
+                hidW += dw;
+            }
+        }
+        int count = (m.Fps ? 1 : 0) + (m.Gpu ? 1 : 0) + (m.Cpu ? 1 : 0) + devices.Count + (m.Hid && batteries.Count == 0 ? 1 : 0);
         double total = fpsW + gpuW + cpuW + hidW + gap * Math.Max(0, count - 1);
         bool brand = hd.BrandRight > 0;
         double rightLimit = hd.Toggle.X - 8;
@@ -103,7 +116,7 @@ internal static class StudioCompact
         return new Layout
         {
             Tile = tile, ValueFont = valFont, TempFont = tempFont, LabelFont = labelFont, Gap = gap, IconGap = iconGap, TempGap = tempGap,
-            FpsW = fpsW, GpuW = gpuW, CpuW = cpuW, HidW = hidW, Total = total, Start = start, Brand = brand,
+            FpsW = fpsW, GpuW = gpuW, CpuW = cpuW, HidW = hidW, Devices = devices, Total = total, Start = start, Brand = brand,
             ShowClock = showClock, ClockW = clockW, ClockX = rightLimit - clockW, ContentRight = rightLimit,
         };
     }
@@ -120,13 +133,27 @@ internal static class StudioCompact
         m.Hid = cfg.ShowHidBattery;
         if (!m.Any) return;
         Layout? lay = null;
+        var batteries = cfg.ShowHidBattery
+            ? s.WirelessBatteries.Where(b => b.ReportsLevel).Take(3).ToList()
+            : new List<WirelessBatteryInfo>();
+        Layout? fallback = null;
         foreach (double scale in new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70 })
         {
-            var cand = MeasureLayout(p, k, w, h, hd, s, m, scale, cfg.ShowClock);
-            lay = cand;
-            double area = cand.ContentRight - (cand.Brand ? hd.BrandRight + 15 : hd.Pad) - (cand.ShowClock ? cand.ClockW + 9 : 0);
-            if (cand.Total <= area + 0.5) break;
+            int maxShown = Math.Max(1, batteries.Count);
+            // Если все устройства не помещаются, показываем столько, сколько влезает,
+            // и медленно меняем их местами. У каждого — своя иконка (мышь/клавиатура/наушники) и свой процент.
+            int rotatingFirst = batteries.Count > 1 ? (int)((Environment.TickCount64 / 4000) % batteries.Count) : 0;
+            for (int shown = maxShown; shown >= 1; shown--)
+            {
+                int first = shown >= batteries.Count ? 0 : rotatingFirst;
+                var cand = MeasureLayout(p, k, h, hd, s, m, batteries, shown, first, scale, cfg.ShowClock);
+                double area = cand.ContentRight - (cand.Brand ? hd.BrandRight + 15 : hd.Pad) - (cand.ShowClock ? cand.ClockW + 9 : 0);
+                if (cand.Total <= area + 0.5) { lay = cand; break; }
+                fallback = cand;
+            }
+            if (lay != null) break;
         }
+        lay ??= fallback;
         if (lay == null) return;
         double cy = h / 2;
         double x = lay.Start;
@@ -157,11 +184,21 @@ internal static class StudioCompact
             DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, main, sec, "CPU", mainColor, k.Horizon ? k.Accent2 : k.Tone(1), secColor, lay.TempFont, lay.TempGap);
             x += lay.CpuW + lay.Gap;
         }
-        if (m.Hid)
+        if (m.Hid && batteries.Count == 0)
         {
             DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, "hid", k.Tone(4));
-            DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, HidMain(s), null, "HID",
+            DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, "—", null, "HID",
                 k.Text, k.Tone(4), null);
+        }
+        foreach (var (device, deviceW) in lay.Devices)
+        {
+            int pct = Math.Clamp(device.Percent ?? 0, 0, 100);
+            Color tone = pct <= 15 ? Color.FromRgb(248, 113, 113) : pct <= 30 ? Color.FromRgb(251, 191, 36) : k.Tone(4);
+            if (k.Light) tone = Painter.Mix(tone, Colors.Black, 0.24);
+            DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, device.DeviceKind, tone);
+            DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, pct + "%", null, DeviceLabel(device),
+                k.Text, tone, null);
+            x += deviceW + lay.Gap;
         }
         if (lay.ShowClock)
         {
@@ -225,6 +262,11 @@ internal static class StudioCompact
             p.Dc.DrawLine(pen, new Point(cx - bw * 0.06, cyy - tile * 0.045), new Point(cx + bw * 0.26, cyy - tile * 0.045));
             p.Dc.DrawLine(pen, new Point(cx, by + bh), new Point(cx, by + bh + tile * 0.075));
             p.Dc.DrawLine(pen, new Point(bx + bw * 0.32, by + bh + tile * 0.075), new Point(bx + bw * 0.68, by + bh + tile * 0.075));
+        }
+        else if (kind is "mouse" or "keyboard" or "headphones")
+        {
+            // В компактной полоске устройство узнаётся по своей форме: мышь, клавиатура или наушники.
+            StudioDraw.DrawDeviceIcon(p, kind, ink, cx, cyy + 0.3);
         }
         else if (kind == "hid")
         {

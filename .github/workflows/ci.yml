@@ -23,5 +23,7 @@ jobs:
         run: dotnet restore .\SysPulse.csproj --runtime win-x64
       - name: Build Release
         run: dotnet build .\SysPulse.csproj -c Release -r win-x64 --no-restore
+      - name: Updater parser tests
+        run: dotnet run --project .\tests\UpdaterTests\UpdaterTests.csproj -c Release -- --offline
       - name: Check NuGet vulnerabilities
         run: dotnet list .\SysPulse.csproj package --vulnerable --include-transitive

@@ -11,7 +11,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>SysPulse</AssemblyName>
     <RootNamespace>SysPulse</RootNamespace>
-    <Version>2.3.1</Version>
+    <Version>2.4.0</Version>
     <Product>SysPulse</Product>
     <AssemblyTitle>SysPulse — системный монитор</AssemblyTitle>
     <SatelliteResourceLanguages>ru</SatelliteResourceLanguages>
@@ -21,6 +21,11 @@
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="9.0.0" />
     <PackageReference Include="System.Management" Version="10.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="tests\**\*.cs" />
+    <None Remove="tests\**\*" />
   </ItemGroup>
 
   <!-- WinForms нужен только для трея; его глобальные using конфликтуют с WPF-типами. -->

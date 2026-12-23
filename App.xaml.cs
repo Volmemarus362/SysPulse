@@ -60,6 +60,13 @@ public partial class App : Application
         // снимаем её со своей папки, иначе Windows спрашивает снова при каждом запуске.
         ZoneUnblocker.TryClearOwnDirectory();
         _settings = _store.Load();
+        if (e.Args.Any(a => string.Equals(a, EnableAutoStartFlag, StringComparison.OrdinalIgnoreCase)))
+        {
+            // Выбор соответствующего пункта в установщике. Дальше состояние живёт в settings.json
+            // и в штатном переключателе автозапуска, поэтому выключить его можно как обычно.
+            _settings.AutoStart = true;
+            _store.Save(_settings);
+        }
         // Не просто читаем реестр: если автозапуск был включён, но запись не сохранилась,
         // восстанавливаем её (реестр или ярлык в папке автозагрузки).
         _settings.AutoStart = AutoStartService.Reconcile(_settings.AutoStart);
@@ -135,6 +142,8 @@ public partial class App : Application
         if (e.Args.Any(a => string.Equals(a, "--control-center", StringComparison.OrdinalIgnoreCase)))
             Dispatcher.BeginInvoke(new Action(ShowControlCenter));
     }
+
+    private const string EnableAutoStartFlag = "--enable-autostart";
 
     private void StartOpenListener()
     {
@@ -214,7 +223,7 @@ public partial class App : Application
         {
             _journal ??= new HistoryJournal(TimeSpan.FromMinutes(Math.Clamp(_settings.HistoryMinutes, 1, 720)), TimeSpan.FromSeconds(1));
             _sessions ??= new SessionAnalyzer(20, TimeSpan.FromSeconds(3), _store.DirectoryPath, Math.Max(0.25, _settings.PollIntervalMs / 1000.0));
-            _controlCenter = new ControlCenterWindow(_monitor, _journal, _sessions, _settings, ApplySettings, ShowSettings, () => _ = ToggleHelperAsync());
+            _controlCenter = new ControlCenterWindow(_monitor, _journal, _sessions, _settings, ApplySettings, ShowSettings, () => _ = ToggleHelperAsync(), InstallUpdate);
             _settingsWindow = _controlCenter.SettingsView;
             _controlCenter.Closed += (_, _) =>
             {
@@ -398,6 +407,19 @@ public partial class App : Application
         try { _mutex?.ReleaseMutex(); } catch { }
         try { _mutex?.Dispose(); } catch { }
         Shutdown();
+    }
+
+    private void InstallUpdate(string installerPath)
+    {
+        try
+        {
+            UpdateService.ScheduleInstaller(installerPath);
+            ExitApplication();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Не удалось запустить установщик обновления:\n" + ex.Message, "SysPulse", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

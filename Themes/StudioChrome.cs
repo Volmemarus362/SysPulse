@@ -224,9 +224,10 @@ internal static class StudioDraw
         double x = pad;
         // В обычном режиме название тоже уступает место датчикам на очень узком окне,
         // а в компактной полоске исчезает первым при сужении ниже естественной ширины.
-        bool showBrand = compact ? w >= 620 : w >= 280;
+        var batteries = !cfg.ShowHidBattery ? new List<WirelessBatteryInfo>() : s.WirelessBatteries.Where(b => b.ReportsLevel).Take(3).ToList();
+        // В компактной полоске при нескольких HID-устройствах отдаём их иконкам и процентам место бренда.
+        bool showBrand = compact ? w >= 620 && batteries.Count <= 1 : w >= 280;
         double brandRight = 0;
-        var batteries = compact || !cfg.ShowHidBattery ? new List<WirelessBatteryInfo>() : s.WirelessBatteries.Where(b => b.ReportsLevel).Take(3).ToList();
         bool reserveBattery = batteries.Count > 1 || (batteries.Count == 1 && w < 520);
         if (showBrand)
         {
@@ -335,7 +336,7 @@ internal static class StudioDraw
         return new StudioHeader(toggle, hide, top, bs, pad, bottom, top + bs + (compact ? 0 : (small ? 7 : 10)), brandRight);
     }
 
-    private static void DrawDeviceIcon(Painter p, string kind, Color c, double cx, double cy)
+    internal static void DrawDeviceIcon(Painter p, string kind, Color c, double cx, double cy)
     {
         var pen = Painter.Stroke(Painter.Br(c), 1.25);
         if (kind == "keyboard")

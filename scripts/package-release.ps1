@@ -3,13 +3,14 @@
 .SYNOPSIS
   Собирает автономный релиз SysPulse для Windows x64 и готовит архив с контрольной суммой.
 .DESCRIPTION
-  Публикует self-contained сборку, кладёт рядом документацию, упаковывает publish в dist\SysPulse-<version>-win-x64.zip
-  и записывает dist\SHA256SUMS.txt. Пользовательские данные и реальный автозапуск не затрагиваются.
+  Публикует self-contained сборку, кладёт рядом документацию, упаковывает publish в dist\SysPulse-<version>-win-x64.zip,
+  собирает установщик Inno Setup dist\SysPulse-Setup-<version>.exe и записывает контрольные суммы обоих файлов.
 #>
 [CmdletBinding()]
 param(
     [string]$DotnetPath = '',
-    [string]$Configuration = 'Release'
+    [string]$Configuration = 'Release',
+    [string]$IsccPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -72,6 +73,44 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 Remove-Item -LiteralPath $stagingRoot -Recurse -Force
 
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-"$hash  $folderName.zip" | Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Encoding ascii
+
+if (-not $IsccPath) {
+    if ($env:ISCC_PATH -and (Test-Path -LiteralPath $env:ISCC_PATH -PathType Leaf)) { $IsccPath = $env:ISCC_PATH }
+    if (-not $IsccPath) {
+        $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+        if ($cmd) { $IsccPath = $cmd.Source }
+    }
+    if (-not $IsccPath) {
+        foreach ($candidate in @(
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe',
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
+        )) {
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { $IsccPath = $candidate; break }
+        }
+    }
+}
+if (-not $IsccPath -or -not (Test-Path -LiteralPath $IsccPath -PathType Leaf)) {
+    throw 'Не найден компилятор Inno Setup (ISCC.exe). Установите Inno Setup 6 или передайте -IsccPath.'
+}
+
+$iss = Join-Path $repo 'installer\SysPulse.iss'
+Write-Host "SysPulse ${version}: сборка установщика Inno Setup..."
+& $IsccPath "/DMyAppVersion=$version" $iss
+if ($LASTEXITCODE -ne 0) { throw "ISCC завершился с кодом $LASTEXITCODE" }
+$setupName = "SysPulse-Setup-$version.exe"
+$setup = Join-Path $dist $setupName
+if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Установщик не найден: $setup" }
+$setupInfo = (Get-Item -LiteralPath $setup).VersionInfo
+if ($setupInfo.ProductVersion -and -not $setupInfo.ProductVersion.StartsWith($version)) {
+    throw "Версия установщика ($($setupInfo.ProductVersion)) не совпадает с $version"
+}
+$setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+@(
+    "$hash  $folderName.zip"
+    "$setupHash  $setupName"
+) | Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Encoding ascii
 Write-Host "Готово: $archive"
 Write-Host "SHA-256: $hash"
+Write-Host "Готово: $setup"
+Write-Host "SHA-256: $setupHash"
