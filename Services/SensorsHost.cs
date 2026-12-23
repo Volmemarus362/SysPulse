@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using LibreHardwareMonitor.Hardware;
 using Microsoft.Win32;
+using SysPulse.Services.Fans;
 
 namespace SysPulse.Services;
 
@@ -25,6 +26,8 @@ public static class SensorsHost
         {
             try
             {
+                string? overridePath = Environment.GetEnvironmentVariable("SYSPULSE_HELPER_LOG");
+                if (!string.IsNullOrWhiteSpace(overridePath)) return overridePath!;
                 string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse");
                 Directory.CreateDirectory(dir);
                 return Path.Combine(dir, "helper.log");
@@ -71,6 +74,8 @@ public static class SensorsHost
             EnsurePawnIo();
             using var hardware = new HardwareSensors();
             using var fps = new FpsTracker();
+            using var fanHost = new FanHelperHost(hardware, Log);
+            fanHost.Start();
             fps.Start();
 
             while (true)
@@ -82,6 +87,8 @@ public static class SensorsHost
                     payload = new SensorPayload { Status = "Ошибка датчиков: " + ex.Message };
                     Log("read error: " + ex);
                 }
+                try { fanHost.OnTemperatures(payload.CpuTempC, payload.BoardTempC); }
+                catch (Exception ex) { Log("fan thermals error: " + ex.Message); }
 
                 try
                 {
@@ -228,7 +235,7 @@ public static class SensorsHost
 }
 
 /// <summary>Обёртка над LibreHardwareMonitor: температуры CPU, платы и накопителей + каналы вентиляторов.</summary>
-public sealed class HardwareSensors : IDisposable
+public sealed class HardwareSensors : IDisposable, IFanHardware
 {
     private readonly Computer? _computer;
     private readonly List<IHardware> _all = new();
@@ -237,6 +244,34 @@ public sealed class HardwareSensors : IDisposable
     private readonly string _cpuName = "";
     private string _lastBoardSource = "";
     private bool _disposed;
+
+    // Единый Computer LHM используется и телеметрией, и менеджером вентиляторов.
+    // Доступ к нему всегда сериализуется по SyncRoot.
+    object IFanHardware.SyncRoot => _syncRoot;
+    IReadOnlyList<IHardware> IFanHardware.Hardware => _all;
+
+    // LHM создаёт часть дочерних устройств (SuperIO материнской платы) только после
+    // первого Update. Поэтому после каждого цикла пересобираем дерево, не кэшируя
+    // пустой список подустройств навсегда.
+    private void RefreshTreeLocked()
+    {
+        if (_computer == null) return;
+        _all.Clear();
+        foreach (var root in _computer.Hardware) Walk(root);
+    }
+
+    void IFanHardware.UpdateAll()
+    {
+        lock (_syncRoot)
+        {
+            if (_disposed || _computer == null) return;
+            foreach (var hw in _all.ToList())
+            {
+                try { hw.Update(); } catch { }
+            }
+            RefreshTreeLocked();
+        }
+    }
 
     public HardwareSensors()
     {
@@ -282,6 +317,17 @@ public sealed class HardwareSensors : IDisposable
             {
                 SensorsHost.Log($"{indent}{s.Name} = {(s.Value.HasValue ? s.Value.Value.ToString("0.0", CultureInfo.InvariantCulture) : "null")}");
             }
+            else if (s.SensorType is SensorType.Fan or SensorType.Control)
+            {
+                string ctl = "";
+                try
+                {
+                    if (s.Control != null)
+                        ctl = $" control[{s.Control.Identifier}] {s.Control.MinSoftwareValue:0.#}..{s.Control.MaxSoftwareValue:0.#}% mode={s.Control.ControlMode}";
+                }
+                catch (Exception ex) { ctl = " control-error=" + ex.Message; }
+                SensorsHost.Log($"{indent}{s.SensorType} {s.Name} = {(s.Value.HasValue ? s.Value.Value.ToString("0.0", CultureInfo.InvariantCulture) : "null")}{ctl}");
+            }
         }
         foreach (var sub in hw.SubHardware)
         {
@@ -303,6 +349,17 @@ public sealed class HardwareSensors : IDisposable
             {
                 try { hw.Update(); } catch { }
             }
+            RefreshTreeLocked();
+            payload.HardwareInventory = _all
+                .Select(hw => $"{hw.HardwareType}|{hw.Name}")
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var hotspot = _all
+                .Where(hw => hw.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd)
+                .SelectMany(hw => hw.Sensors)
+                .FirstOrDefault(s => s.SensorType == SensorType.Temperature && s.Value is > 0 and < 150
+                    && (Lower(s.Name).Contains("hot spot") || Lower(s.Name).Contains("hotspot") || Lower(s.Name).Contains("junction")));
+            payload.GpuHotspotC = hotspot?.Value is float hs ? Math.Round(hs, 1) : null;
 
             // --- CPU: пакетная температура (Tctl/Tdie, Tdie, Package), запасной вариант — максимум ядер.
             double? best = null;

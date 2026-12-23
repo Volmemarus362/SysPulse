@@ -284,6 +284,8 @@ public sealed class MonitorService : IDisposable
         var hp = _helper.Payload;
         if (hp != null)
         {
+            s.HardwareInventory = hp.HardwareInventory?.ToList() ?? new List<string>();
+            if (hp.GpuHotspotC is > 0 and < 150) s.GpuHotspotC = hp.GpuHotspotC;
             if (hp.CpuTempC is > 0 and < 130) s.CpuTempC = hp.CpuTempC;
             s.CpuTempStatus = s.CpuTempC.HasValue ? "Tctl/Tdie" : "нет датчика ЦП";
             if (hp.BoardTempC is > 0 and < 130)

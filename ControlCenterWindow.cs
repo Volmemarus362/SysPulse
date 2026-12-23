@@ -9,6 +9,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using SysPulse.Services;
+using SysPulse.Services.Fans;
 using Color = System.Windows.Media.Color;
 using Brush = System.Windows.Media.Brush;
 using FontFamily = System.Windows.Media.FontFamily;
@@ -26,22 +27,51 @@ public sealed class ControlCenterWindow : Window
     private readonly AppSettings _settings;
     private readonly Action _apply;
     private readonly Action _openSettings;
+    private readonly Action _requestHelper;
     private readonly DispatcherTimer _timer;
     private readonly WirelessBatteryService _wirelessBatteries = new();
     private bool _batteryBusy;
     private StackPanel? _batteryRows;
     private TextBlock? _batteryStatus;
+    private readonly FanControlService _lhmFans;
+    private bool _lhmBusy;
+    private StackPanel? _lhmRows;
+    private TextBlock? _lhmStatus;
+    private string _lhmRowsSig = "";
+    private readonly Dictionary<string, (Slider Slider, TextBlock Value, TextBlock State)> _lhmControls = new();
+    public SettingsWindow? SettingsView { get; private set; }
 
-    private static readonly Brush Bg = Solid("#07101D");
-    private static readonly Brush Panel = Solid("#0D1A2B");
-    private static readonly Brush Panel2 = Solid("#122238");
-    private static readonly Brush Stroke = Solid("#223A54");
-    private static readonly Brush Ink = Solid("#F1F5F9");
-    private static readonly Brush Muted = Solid("#93A9C2");
-    private static readonly Brush Cyan = Solid("#22D3EE");
-    private static readonly Brush Good = Solid("#34D399");
-    private static readonly Brush Amber = Solid("#FBBF24");
-    private static readonly Brush Bad = Solid("#F87171");
+    private static Brush Bg = Solid("#07101D");
+    private static Brush Panel = Solid("#0D1A2B");
+    private static Brush Panel2 = Solid("#122238");
+    private static Brush Stroke = Solid("#223A54");
+    private static Brush Ink = Solid("#F1F5F9");
+    private static Brush Muted = Solid("#93A9C2");
+    private static Brush Cyan = Solid("#22D3EE");
+    private static Brush Good = Solid("#34D399");
+    private static Brush Amber = Solid("#FBBF24");
+    private static Brush Bad = Solid("#F87171");
+
+    private static void ApplyPalette(bool classic)
+    {
+        if (classic)
+        {
+            var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            g.GradientStops.Add(new GradientStop(Color.FromRgb(10, 17, 32), 0));
+            g.GradientStops.Add(new GradientStop(Color.FromRgb(16, 29, 50), 0.48));
+            g.GradientStops.Add(new GradientStop(Color.FromRgb(11, 19, 36), 1));
+            g.Freeze();
+            Bg = g; Panel = Solid("#111C2E"); Panel2 = Solid("#172A40"); Stroke = Solid("#213249");
+            Ink = Solid("#F4F8FD"); Muted = Solid("#9FB0C8"); Cyan = Solid("#67E8F9");
+            Good = Solid("#2DD4BF"); Amber = Solid("#FBBF24"); Bad = Solid("#F87171");
+        }
+        else
+        {
+            Bg = Solid("#07101D"); Panel = Solid("#0D1A2B"); Panel2 = Solid("#122238"); Stroke = Solid("#223A54");
+            Ink = Solid("#F1F5F9"); Muted = Solid("#93A9C2"); Cyan = Solid("#22D3EE");
+            Good = Solid("#34D399"); Amber = Solid("#FBBF24"); Bad = Solid("#F87171");
+        }
+    }
 
     private readonly Dictionary<string, TextBlock> _values = new();
     private readonly StackPanel _nav = new();
@@ -58,14 +88,17 @@ public sealed class ControlCenterWindow : Window
     private int _tick;
 
     public ControlCenterWindow(MonitorService monitor, HistoryJournal journal, SessionAnalyzer sessions,
-        AppSettings settings, Action apply, Action openSettings)
+        AppSettings settings, Action apply, Action openSettings, Action? requestHelper = null)
     {
+        ApplyPalette(string.Equals(settings.UiStyle, "classic", StringComparison.OrdinalIgnoreCase));
         _monitor = monitor;
         _journal = journal;
         _sessions = sessions;
         _settings = settings;
         _apply = apply;
         _openSettings = openSettings;
+        _requestHelper = requestHelper ?? openSettings;
+        _lhmFans = new FanControlService(_monitor.Helper);
 
         Title = "SysPulse — Центр управления";
         Width = 1120;
@@ -90,44 +123,48 @@ public sealed class ControlCenterWindow : Window
         hg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var titlePanel = new StackPanel();
         titlePanel.Children.Add(new TextBlock { Text = "SysPulse · Центр управления", FontSize = 24, FontWeight = FontWeights.Bold, Foreground = Ink });
-        titlePanel.Children.Add(new TextBlock { Text = "NVIDIA + AMD · телеметрия в реальном времени · SysPulse 2.0", FontSize = 12, Foreground = Muted, Margin = new Thickness(0, 4, 0, 0) });
+        string appVersion = typeof(ControlCenterWindow).Assembly.GetName().Version?.ToString(3) ?? "2.2.0";
+        titlePanel.Children.Add(new TextBlock { Text = $"NVIDIA + AMD · телеметрия в реальном времени · SysPulse {appVersion}", FontSize = 12, Foreground = Muted, Margin = new Thickness(0, 4, 0, 0) });
         Grid.SetColumn(titlePanel, 0);
         hg.Children.Add(titlePanel);
+        var rightBar = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var version = new Border { Background = Solid("#103149"), CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 5, 12, 5), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "TELEMETRY SUITE", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Cyan } };
-        Grid.SetColumn(version, 1);
-        hg.Children.Add(version);
+        rightBar.Children.Add(version);
+        Grid.SetColumn(rightBar, 1);
+        hg.Children.Add(rightBar);
         head.Child = hg;
         Grid.SetRow(head, 0);
         root.Children.Add(head);
 
-        var body = new Grid { Margin = new Thickness(18, 16, 18, 18) };
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _nav.Background = Panel;
-        var navBorder = new Border { Background = Panel, BorderBrush = Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(10), Child = _nav };
-        Grid.SetColumn(navBorder, 0);
+        var body = new Grid { Margin = new Thickness(18, 12, 18, 16) };
+        body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _nav.Orientation = Orientation.Horizontal;
+        var navBorder = new Border { Background = Panel, BorderBrush = Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(8, 7, 8, 6), HorizontalAlignment = HorizontalAlignment.Left, Child = _nav };
+        Grid.SetRow(navBorder, 0);
         body.Children.Add(navBorder);
-        _host.Margin = new Thickness(16, 0, 0, 0);
-        Grid.SetColumn(_host, 1);
+        _host.Margin = new Thickness(0, 10, 0, 0);
+        Grid.SetRow(_host, 1);
         body.Children.Add(_host);
         Grid.SetRow(body, 1);
         root.Children.Add(body);
         Content = root;
 
-        AddPage("Обзор системы", BuildOverview());
-        AddPage("Графики и история", BuildCharts());
-        AddPage("Топ процессов", BuildProcesses());
-        AddPage("Игровые сессии", BuildReports());
-        AddPage("Вентиляторы GPU", BuildFans());
-        AddPage("Батареи HID", BuildBatteries());
-        AddPage("Быстрые настройки", BuildQuickSettings());
+        AddPage("Обзор", BuildOverview());
+        AddPage("Графики", BuildCharts());
+        AddPage("Процессы", BuildProcesses());
+        AddPage("Сессии", BuildReports());
+        AddPage("Вентиляторы", BuildFans());
+        AddPage("HID-батареи", BuildBatteries());
+        AddPage("Быстрые", BuildQuickSettings());
+        AddPage("Настройки", BuildEmbeddedSettings());
         SelectPage(0);
 
         _ready = true;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) => { _tick++; RefreshLive(); };
         _timer.Start();
-        Closed += (_, _) => { _timer.Stop(); _wirelessBatteries.Dispose(); };
+        Closed += (_, _) => { _timer.Stop(); _wirelessBatteries.Dispose(); _lhmFans.Dispose(); SettingsView?.StopEmbeddedTimers(); };
         RefreshLive();
     }
 
@@ -137,10 +174,22 @@ public sealed class ControlCenterWindow : Window
         if (IsVisible) RefreshOverview();
     }
 
+    private void SwitchWorkspaceStyle()
+    {
+        _settings.UiStyle = string.Equals(_settings.UiStyle, "classic", StringComparison.OrdinalIgnoreCase) ? "studio" : "classic";
+        _apply();
+        // Новый экземпляр соберёт панели в выбранной палитре; закрытие синхронно освободит App._controlCenter.
+        Close();
+        _openSettings();
+    }
+
     private void RefreshLive()
     {
         _last = _monitor.Latest ?? _last;
         if (!IsVisible) return;
+        // Только обнаружение и heartbeat. Режим канала меняется исключительно
+        // явной командой пользователя из карточки «Вентиляторы и охлаждение».
+        try { _lhmFans.Poll(); } catch { }
         RefreshOverview();
         if (_pages.Count > 1 && _pages[1].Btn.Tag as string == "active") RefreshCharts();
         if (_pages.Count > 2 && _pages[2].Btn.Tag as string == "active") RefreshProcesses();
@@ -153,8 +202,8 @@ public sealed class ControlCenterWindow : Window
     {
         var btn = new Button
         {
-            Content = title, Height = 42, Margin = new Thickness(0, 0, 0, 6), HorizontalContentAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(14, 0, 10, 0), FontSize = 13.5, FontWeight = FontWeights.SemiBold, Cursor = System.Windows.Input.Cursors.Hand,
+            Content = title, Height = 36, Margin = new Thickness(0, 0, 4, 0), HorizontalContentAlignment = HorizontalAlignment.Center,
+            Padding = new Thickness(13, 0, 13, 0), FontSize = 13, FontWeight = FontWeights.SemiBold, Cursor = System.Windows.Input.Cursors.Hand,
             BorderThickness = new Thickness(1), Background = Brushes.Transparent, Foreground = Muted,
         };
         btn.Template = NavButtonTemplate();
@@ -164,6 +213,8 @@ public sealed class ControlCenterWindow : Window
         _nav.Children.Add(btn);
         _pages.Add((btn, page));
     }
+
+    public void ShowTab(int index) => SelectPage(index);
 
     private void SelectPage(int index)
     {
@@ -176,8 +227,20 @@ public sealed class ControlCenterWindow : Window
             _pages[i].Btn.BorderBrush = i == index ? Solid("#1C6B83") : Brushes.Transparent;
         }
         _host.Content = _pages[index].Page;
+        if (index == 7 && SettingsView != null) SettingsView.RefreshFromModel();
         RefreshLive();
         if (index == 5) _ = RefreshBatteriesAsync();
+    }
+
+    private FrameworkElement BuildEmbeddedSettings()
+    {
+        SettingsView = new SettingsWindow(_settings, _apply, _requestHelper, _monitor.Hardware.Disks);
+        var content = SettingsView.TakeEmbeddedContent();
+        SettingsView.EmbeddedCloseRequested += Close;
+        SettingsView.EmbeddedDragRequested += () => { try { DragMove(); } catch { } };
+        // Вкладка живёт внутри уже оформленной рабочей области: не оборачиваем её
+        // ещё одной цветной рамкой и не дублируем фон.
+        return content;
     }
 
     // ───────────────────────── Overview ─────────────────────────
@@ -392,6 +455,22 @@ public sealed class ControlCenterWindow : Window
         var top = new StackPanel();
         top.Children.Add(PageTitle("Топ процессов", "ЦП и память — через системные счётчики; ГП/VRAM — через GPU Engine и Dedicated Usage, если Windows отдаёт их без ограничений."));
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        var countLabel = new TextBlock { Text = "Показывать процессов:", Foreground = Muted, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        bar.Children.Add(countLabel);
+        var countCombo = Combo(76, ("5", 5), ("8", 8), ("10", 10), ("12", 12), ("16", 16), ("20", 20));
+        countCombo.SelectedValue = Math.Clamp(_settings.TopProcessCount, 5, 20);
+        countCombo.SelectionChanged += (_, _) =>
+        {
+            if (!_ready) return;
+            if (countCombo.SelectedValue is int n)
+            {
+                _settings.TopProcessCount = n;
+                SaveApply();
+                RefreshProcesses();
+            }
+        };
+        countCombo.Margin = new Thickness(0, 0, 18, 0);
+        bar.Children.Add(countCombo);
         foreach (var (title, idx) in new[] { ("По загрузке ЦП", 0), ("По памяти", 1), ("По нагрузке ГП", 2) })
         {
             int k = idx;
@@ -440,9 +519,12 @@ public sealed class ControlCenterWindow : Window
     {
         if (_procRows == null) return;
         var s = _last;
-        var rows = _procSort == 1 ? s.TopProcesses.OrderByDescending(p => p.RamWorkingSetMb).Take(Math.Clamp(_settings.TopProcessCount, 1, 12)).ToList()
-                 : _procSort == 2 ? s.TopProcessesGpu.Take(Math.Clamp(_settings.TopProcessCount, 1, 12)).ToList()
-                 : s.TopProcesses.OrderByDescending(p => p.CpuPercent).Take(Math.Clamp(_settings.TopProcessCount, 1, 12)).ToList();
+        int wanted = Math.Clamp(_settings.TopProcessCount, 1, 20);
+        var rows = _procSort == 1
+                 ? s.TopProcesses.Select(p => s.TopProcessesGpu.FirstOrDefault(g => g.Pid == p.Pid) is { } g ? p with { GpuPercent = g.GpuPercent, VramMb = g.VramMb } : p).OrderByDescending(p => p.RamWorkingSetMb).Take(wanted).ToList()
+                 : _procSort == 2
+                 ? s.TopProcessesGpu.Select(g => s.TopProcesses.FirstOrDefault(p => p.Pid == g.Pid) is { } p ? g with { CpuPercent = p.CpuPercent, RamWorkingSetMb = p.RamWorkingSetMb } : g).OrderByDescending(p => p.GpuPercent ?? 0).Take(wanted).ToList()
+                 : s.TopProcesses.Concat(s.TopProcessesGpu).GroupBy(p => p.Pid).Select(g => g.First() with { GpuPercent = g.Select(p => p.GpuPercent).FirstOrDefault(v => v.HasValue), VramMb = g.Select(p => p.VramMb).FirstOrDefault(v => v.HasValue) }).OrderByDescending(p => p.CpuPercent).Take(wanted).ToList();
         // TopProcesses from MonitorService already is TopCpu, but GPU rows may only exist in the GPU list; merge by PID for completeness.
         _procRows.Children.Clear();
         if (rows.Count == 0)
@@ -539,6 +621,7 @@ public sealed class ControlCenterWindow : Window
 
     // ───────────────────────── GPU fans ─────────────────────────
     private TextBlock? _fanCapText, _fanStatusText;
+    private string _lhmMessage = "";
     private ComboBox? _fanModeBox;
     private Slider? _fanSlider;
     private TextBlock? _fanSliderText, _fanMaxLabel;
@@ -547,7 +630,7 @@ public sealed class ControlCenterWindow : Window
     private FrameworkElement BuildFans()
     {
         var panel = new StackPanel();
-        panel.Children.Add(PageTitle("Вентиляторы видеокарты", "Безопасное управление кулером NVIDIA через NVML. Режим Auto всегда возвращает управление прошивке."));
+        panel.Children.Add(PageTitle("Вентиляторы и охлаждение", "Автоопределение каналов и безопасное управление: видеокарта через NVML, плата и процессор — через LibreHardwareMonitor помощника. Auto всегда возвращает управление прошивке."));
         var info = Card(new StackPanel());
         var isp = (StackPanel)info.Child;
         isp.Children.Add(Section("ДОСТУПНОЕ ОБОРУДОВАНИЕ"));
@@ -585,7 +668,37 @@ public sealed class ControlCenterWindow : Window
         sp.Children.Add(buttons);
         sp.Children.Add(new TextBlock { Text = "Кривые Quiet/Game повышают обороты ступенями с гистерезисом. Manual и Max удерживаются до выбора другого режима. При выходе из SysPulse, потере NVML, перегреве или ошибке команды приложение пытается немедленно вернуть Auto.", Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0) });
         panel.Children.Add(ctrl);
-        var warning = new TextBlock { Text = "Важно: управление кулером меняет реальные обороты. Нулевой RPM на некоторых картах — штатная остановка вентиляторов при простое. Не отключайте аварийный возврат Auto. Для материнских плат и CPU-кулеров нужен отдельный драйвер/помощник с правами администратора; эта вкладка управляет только вентиляторами GPU, доступными через NVML.", Foreground = Amber, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 4, 4, 0) };
+
+        var hw = Card(new StackPanel());
+        var hsp = (StackPanel)hw.Child;
+        hsp.Children.Add(Section("АВТООПРЕДЕЛЕНИЕ · ПЛАТА, ПРОЦЕССОР, GPU"));
+        _lhmStatus = new TextBlock { Foreground = Ink, FontSize = 13, TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
+        hsp.Children.Add(_lhmStatus);
+        _lhmRows = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+        hsp.Children.Add(_lhmRows);
+        var lhmButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+        lhmButtons.Children.Add(Margin(MakeButton("Обновить обнаружение", async (_, _) =>
+        {
+            try { await _lhmFans.DiscoverAsync(); _lhmMessage = "Список каналов обновлён."; }
+            catch (Exception ex) { _lhmMessage = "Ошибка обнаружения: " + ex.Message; }
+            RefreshFans();
+        }), 0, 0, 10, 0));
+        lhmButtons.Children.Add(MakeButton("Вернуть все каналы в Auto", async (_, _) =>
+        {
+            if (_lhmBusy) return;
+            _lhmBusy = true;
+            try
+            {
+                var r = await _lhmFans.ReleaseAllAsync();
+                _lhmMessage = r.Ok ? "Все каналы, которыми управлял SysPulse, возвращены прошивке." : r.Message;
+            }
+            catch (Exception ex) { _lhmMessage = "Ошибка возврата Auto: " + ex.Message; }
+            finally { _lhmBusy = false; RefreshFans(); }
+        }));
+        hsp.Children.Add(lhmButtons);
+        hsp.Children.Add(new TextBlock { Text = "SysPulse не перехватывает каналы при запуске и не трогает чужие настройки. Вентиляторы платы доступны, только если LHM действительно нашёл управляемые IControl-каналы; неподдерживаемые датчики показываются без ползунка. Аварийный возврат Auto работает и для этих каналов.", Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
+        panel.Children.Add(hw);
+        var warning = new TextBlock { Text = "Важно: управление кулером меняет реальные обороты. Нулевой RPM на некоторых картах — штатная остановка вентиляторов при простое. Не отключайте аварийный возврат Auto. Для платы и CPU-кулеров нужны права администратора и поддержка конкретного контроллера в LHM. Изменения в BIOS и программы вроде MSI Afterburner не перезаписываются SysPulse автоматически.", Foreground = Amber, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 4, 4, 0) };
         panel.Children.Add(warning);
         return Scroll(panel);
     }
@@ -626,6 +739,122 @@ public sealed class ControlCenterWindow : Window
         _fanStatusText!.Text = "Текущий режим SysPulse: " + _monitor.GpuFanStatus;
         _fanStatusText.Foreground = _monitor.GpuFanMode == "auto" ? Good : Cyan;
         if (_fanSlider != null && cap.Supported) { _fanSlider.Minimum = Math.Max(0, cap.MinPercent); _fanSlider.Maximum = Math.Max(cap.MinPercent + 1, cap.MaxPercent); }
+        RefreshHardwareFans();
+    }
+
+    private void RefreshHardwareFans()
+    {
+        if (_lhmStatus == null || _lhmRows == null) return;
+        var snap = _lhmFans.Snapshot;
+        var live = _monitor.Latest;
+        var inv = live?.HardwareInventory ?? new List<string>();
+        bool helper = _monitor.Helper.IsConnected;
+        int controlled = snap.Devices.Count(d => d.Available);
+        string status;
+        if (!helper)
+            status = "Помощник датчиков не запущен. Каналы платы и процессора появятся после его запуска; видеокарта выше управляется напрямую через NVML.";
+        else if (!_lhmFans.IsConnected)
+            status = string.IsNullOrWhiteSpace(snap.Error) ? "Подключение к помощнику…" : snap.Error;
+        else if (snap.Devices.Count == 0)
+            status = "Помощник работает. LHM не нашёл ни одного канала вентиляторов с управлением для этого оборудования. Датчики только для чтения не получают ползунок.";
+        else
+            status = $"Подключено · режим {snap.Mode.ToDisplayName()} · управляемых каналов: {controlled} из {snap.Devices.Count} обнаруженных";
+        if (inv.Count > 0)
+        {
+            string names = string.Join(" · ", inv.Select(raw =>
+            {
+                int bar = raw.IndexOf('|');
+                string kind = bar > 0 ? raw[..bar] : "";
+                string name = bar > 0 ? raw[(bar + 1)..] : raw;
+                string label = kind switch
+                {
+                    "Cpu" => "процессор", "Motherboard" => "плата", "SuperIO" => "SuperIO",
+                    "GpuNvidia" or "GpuAmd" or "GpuIntel" => "видеокарта", "Storage" => "накопитель",
+                    _ => kind,
+                };
+                return label.Length > 0 ? $"{label}: {name}" : name;
+            }));
+            status += "\nКомпоненты: " + names;
+        }
+        if (_lhmMessage.Length > 0) status += "\n" + _lhmMessage;
+        _lhmStatus.Text = status;
+        _lhmStatus.Foreground = helper && _lhmFans.IsConnected ? Ink : Muted;
+
+        var devices = snap.Devices;
+        string sig = string.Join("|", devices.Select(d => $"{d.Id}^{d.Name}^{d.Available}^{d.MinPercent:0.#}^{d.MaxPercent:0.#}"));
+        if (!string.Equals(sig, _lhmRowsSig, StringComparison.Ordinal))
+        {
+            _lhmRowsSig = sig;
+            _lhmRows.Children.Clear();
+            _lhmControls.Clear();
+            foreach (var d in devices)
+            {
+                var block = new StackPanel { Margin = new Thickness(0, 7, 0, 5) };
+                var head = new Grid();
+                head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var state = new TextBlock { Foreground = Muted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
+                Grid.SetColumn(state, 1);
+                head.Children.Add(new TextBlock { Text = d.Name, Foreground = Ink, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+                head.Children.Add(state);
+                block.Children.Add(head);
+                if (!d.Available)
+                {
+                    state.Text = "только чтение · " + (d.UnavailableReason.Length > 0 ? d.UnavailableReason : "управление не поддерживается");
+                    _lhmControls[d.Id] = (null!, null!, state);
+                }
+                else
+                {
+                    var ctl = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) };
+                    double lo = Math.Max(d.MinPercent, _lhmFans.Options.MinimumManualPercent);
+                    double hi = Math.Max(lo + 1, d.MaxPercent);
+                    var slider = new Slider { Width = 250, Minimum = lo, Maximum = hi, TickFrequency = 1, IsSnapToTickEnabled = true, Value = Math.Clamp(d.CurrentPercent ?? d.AppliedPercent ?? 50, lo, hi), VerticalAlignment = VerticalAlignment.Center };
+                    var value = new TextBlock { Text = $"{Math.Round(slider.Value)}%", Foreground = Ink, Width = 48, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
+                    slider.ValueChanged += (_, _) => value.Text = $"{Math.Round(slider.Value)}%";
+                    string id = d.Id;
+                    var apply = MakeButton("Применить", (_, _) => _ = ApplyLhmChannelAsync(id, slider.Value));
+                    apply.Height = 28;
+                    ctl.Children.Add(slider);
+                    ctl.Children.Add(value);
+                    ctl.Children.Add(Margin(apply, 8, 0, 0, 0));
+                    block.Children.Add(ctl);
+                    _lhmControls[d.Id] = (slider, value, state);
+                }
+                _lhmRows.Children.Add(block);
+            }
+        }
+        foreach (var d in devices)
+        {
+            if (!_lhmControls.TryGetValue(d.Id, out var ctl) || !d.Available) continue;
+            string mode = d.Mode switch
+            {
+                "software" => $"программно{(d.AppliedPercent.HasValue ? $" {d.AppliedPercent.Value:0.#}%" : "")}",
+                "auto" => "Auto · прошивка",
+                "undefined" => "прошивка · SysPulse не перехватывал",
+                _ => d.Mode,
+            };
+            string current = d.CurrentPercent is double cur ? $"{cur:0.#}%" : "нет датчика %";
+            if (d.Rpm is double rpm) current += $" · {rpm:0} об/мин";
+            ctl.State.Text = $"{current} · {mode}";
+            if (!ctl.Slider.IsMouseCaptureWithin && !ctl.Slider.IsKeyboardFocusWithin)
+            {
+                double want = Math.Clamp(d.AppliedPercent ?? d.CurrentPercent ?? ctl.Slider.Value, ctl.Slider.Minimum, ctl.Slider.Maximum);
+                if (Math.Abs(ctl.Slider.Value - want) > 0.01) ctl.Slider.Value = want;
+            }
+        }
+    }
+
+    private async Task ApplyLhmChannelAsync(string id, double percent)
+    {
+        if (_lhmBusy) return;
+        _lhmBusy = true;
+        try
+        {
+            var r = await _lhmFans.ApplyManualAsync(id, Math.Round(percent));
+            _lhmMessage = r.Message;
+        }
+        catch (Exception ex) { _lhmMessage = "Ошибка управления каналом: " + ex.Message; }
+        finally { _lhmBusy = false; if (IsVisible) RefreshFans(); }
     }
 
     // ───────────────────────── HID batteries ─────────────────────────
@@ -646,12 +875,11 @@ public sealed class ControlCenterWindow : Window
         _batteryBusy = true;
         try
         {
-            var devices = await _wirelessBatteries.RefreshAsync();
+            await Task.Yield();
+            var devices = _monitor.Latest?.WirelessBatteries ?? WirelessBatteryService.LatestDevices;
             if (!IsVisible || _batteryRows == null) return;
             _batteryRows.Children.Clear();
-            var diag = _wirelessBatteries.GetDiagnostics();
-            string? err = _wirelessBatteries.LastError;
-            _batteryStatus!.Text = $"Обновлено {DateTime.Now:HH:mm:ss} · устройств с зарядом: {devices.Count} · просмотрено HID-устройств: {diag.Count}" + (string.IsNullOrWhiteSpace(err) ? "" : " · " + err);
+            _batteryStatus!.Text = $"Обновлено {DateTime.Now:HH:mm:ss} · устройств с зарядом: {devices.Count}";
             if (devices.Count == 0)
             {
                 _batteryRows.Children.Add(new Border { Background = Panel, BorderBrush = Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(18), Child = new TextBlock { Text = "Устройства с переданным уровнем заряда не найдены. Это нормально, если мышь/клавиатура подключены по проводу, выключены или их прошивка не сообщает заряд через HID. Проводные устройства и Bluetooth-батареи с ненативным протоколом не показываются, чтобы не выводить выдуманные проценты.", Foreground = Muted, TextWrapping = TextWrapping.Wrap } });
@@ -669,7 +897,10 @@ public sealed class ControlCenterWindow : Window
                 g.Children.Add(icon);
                 var mid = new StackPanel { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
                 mid.Children.Add(new TextBlock { Text = d.Name, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Ink, TextTrimming = TextTrimming.CharacterEllipsis });
-                mid.Children.Add(new TextBlock { Text = $"{d.Transport} · {(string.IsNullOrWhiteSpace(d.Detail) ? d.Status : d.Detail)}" + (d.IsCharging == true ? " · заряжается" : ""), Foreground = Muted, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis });
+                string kind = System.Text.RegularExpressions.Regex.IsMatch(d.Name, "key|клавиат|keyboard|kb", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                    ? "Клавиатура" : System.Text.RegularExpressions.Regex.IsMatch(d.Name, "head|наушник|audio|buds", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? "Наушники" : "Мышь";
+                string state = d.IsCharging == true ? "заряжается" : d.Status == WirelessBatteryStatus.Sleeping ? "спит или выключена" : d.Status == WirelessBatteryStatus.NotResponding ? "нет ответа" : d.Status == WirelessBatteryStatus.Ok ? "от батареи" : d.Status;
+                mid.Children.Add(new TextBlock { Text = $"{kind} · {state}", Foreground = Muted, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
                 var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = pct, Height = 7, Width = 230, Foreground = color, Background = Solid("#1B3048"), BorderThickness = new Thickness(0), Margin = new Thickness(0, 7, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
                 mid.Children.Add(bar);
                 Grid.SetColumn(mid, 1); g.Children.Add(mid);
@@ -687,19 +918,6 @@ public sealed class ControlCenterWindow : Window
     {
         var panel = new StackPanel();
         panel.Children.Add(PageTitle("Быстрые настройки", "Применяются сразу и сохраняются в settings.json. Полный набор параметров — в основном окне настроек."));
-        var card = Card(new StackPanel());
-        var sp = (StackPanel)card.Child;
-        sp.Children.Add(Section("ЧАСЫ И ОФОРМЛЕНИЕ"));
-        sp.Children.Add(Toggle("Показывать часы в заголовке виджета", _settings.ShowClock, v => { _settings.ShowClock = v; SaveApply(); }));
-        sp.Children.Add(Toggle("Скрывать виджет в язычок у верхнего края", _settings.HideTongueEnabled, v => { _settings.HideTongueEnabled = v; SaveApply(); }));
-        var themeRow = FormRow("Дизайн вертикальных карточек");
-        var theme = Combo(260, ("Graphite · графит", "graphite"), ("Obsidian · обсидиан", "obsidian"), ("Neon · неон", "neon"), ("Paper · бумага", "paper"), ("Midnight Pro · новый", "midnight"));
-        theme.SelectedValue = string.IsNullOrEmpty(_settings.VerticalTheme) ? "graphite" : _settings.VerticalTheme;
-        theme.SelectionChanged += (_, _) => { if (!_ready) return; if (theme.SelectedValue is string id) { _settings.VerticalTheme = id; _settings.Theme = id; SaveApply(); } };
-        themeRow.Children.Add(theme);
-        sp.Children.Add(themeRow);
-        panel.Children.Add(card);
-
         var card2 = Card(new StackPanel());
         var sp2 = (StackPanel)card2.Child;
         sp2.Children.Add(Section("ТРЕЙ И ГОРЯЧИЕ КЛАВИШИ"));
@@ -732,14 +950,8 @@ public sealed class ControlCenterWindow : Window
         hist.SelectionChanged += (_, _) => { if (!_ready) return; if (hist.SelectedValue is int mins) { _settings.HistoryMinutes = mins; SaveApply(); } };
         historyRow.Children.Add(hist);
         sp3.Children.Add(historyRow);
-        var countRow = FormRow("Строк в топе процессов");
-        var cnt = Combo(140, ("5", 5), ("8", 8), ("10", 10), ("12", 12));
-        cnt.SelectedValue = _settings.TopProcessCount;
-        cnt.SelectionChanged += (_, _) => { if (!_ready) return; if (cnt.SelectedValue is int n) { _settings.TopProcessCount = n; SaveApply(); } };
-        countRow.Children.Add(cnt);
-        sp3.Children.Add(countRow);
         sp3.Children.Add(Toggle("Запуск вентиляторов при старте SysPulse (только для поддерживаемых карт)", _settings.FanApplyOnStart, v => { _settings.FanApplyOnStart = v; SaveApply(); }));
-        var open = MakeButton("Открыть полные настройки", (_, _) => _openSettings());
+        var open = MakeButton("Открыть полные настройки", (_, _) => SelectPage(7));
         open.HorizontalAlignment = HorizontalAlignment.Left; open.Margin = new Thickness(0, 14, 0, 0);
         sp3.Children.Add(open);
         panel.Children.Add(card3);

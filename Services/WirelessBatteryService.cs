@@ -44,6 +44,17 @@ public sealed record WirelessBatteryInfo
     public bool ReportsLevel => Percent is >= 0 and <= 100;
     /// <summary>Human-readable diagnostic detail (raw value, open mode, failure reason).</summary>
     public string? Detail { get; init; }
+    /// <summary>Тип устройства только для отрисовки понятной иконки: keyboard, headphones или mouse.</summary>
+    public string DeviceKind
+    {
+        get
+        {
+            string n = Name.ToLowerInvariant();
+            if (n.Contains("keyboard") || n.Contains("keychron") || n.Contains("клавиат") || n.Contains(" kbd") || n.Contains("kbd ")) return "keyboard";
+            if (n.Contains("head") || n.Contains("наушн") || n.Contains("headset") || n.Contains("buds") || n.Contains("airpods") || n.Contains("audio")) return "headphones";
+            return "mouse";
+        }
+    }
 }
 
 /// <summary>
@@ -65,6 +76,8 @@ public sealed record WirelessBatteryInfo
 /// </remarks>
 public sealed class WirelessBatteryService : IDisposable
 {
+    /// <summary>Последний снимок для окон настроек/виджета; обновляется фоновым опросом приложения.</summary>
+    public static volatile IReadOnlyList<WirelessBatteryInfo> LatestDevices = Array.Empty<WirelessBatteryInfo>();
     private const ushort RazerVendorId = 0x1532;
     private const ushort RazerViperV3ProProductId = 0x00C1;
     private const int RazerReportLength = 91;
@@ -167,6 +180,7 @@ public sealed class WirelessBatteryService : IDisposable
             {
                 _devices = devices;
                 _diagnostics = diagnostics;
+                LatestDevices = devices;
                 _lastRefreshUtc = DateTime.UtcNow;
                 _lastError = null;
             }

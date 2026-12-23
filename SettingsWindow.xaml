@@ -279,7 +279,7 @@
         </Style>
     </Window.Resources>
 
-    <Border Margin="12" CornerRadius="26" BorderBrush="#263750" BorderThickness="1">
+    <Border x:Name="RootFrame" Margin="12" CornerRadius="26" BorderBrush="#263750" BorderThickness="1">
         <Border.Background>
             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Color="#0A1120" Offset="0" />
@@ -294,7 +294,7 @@
             </Grid.RowDefinitions>
 
             <!-- Шапка -->
-            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+            <Grid x:Name="HeaderGrid" Grid.Row="0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
                 <StackPanel Orientation="Horizontal" Margin="28,20,0,0" VerticalAlignment="Top">
                     <Border Width="44" Height="44" CornerRadius="14">
                         <Border.Background>
@@ -323,7 +323,7 @@
             </Grid>
 
             <!-- Содержимое -->
-            <Grid Grid.Row="1" Margin="30,4,30,26">
+            <Grid x:Name="ContentRoot" Grid.Row="1" Margin="30,4,30,26">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="454" />
@@ -398,6 +398,7 @@
                             <Border Height="1" Background="#1D2D42" Margin="5,15,5,0" />
                             <TextBlock x:Name="BehaviorTitleText" Style="{StaticResource SectionLabel}" Text="ПОВЕДЕНИЕ" Margin="5,13,0,8" />
                             <CheckBox x:Name="TopmostCheck" Style="{StaticResource CheckBoxBase}" Content="Поверх всех окон" Margin="5,0,0,8" Checked="Topmost_Changed" Unchecked="Topmost_Changed" />
+                            <CheckBox x:Name="ShowClockCheck" Style="{StaticResource CheckBoxBase}" Content="Показывать часы в шапке виджета" Margin="5,0,0,8" Checked="ShowClock_Changed" Unchecked="ShowClock_Changed" />
                             <CheckBox x:Name="ClickThroughCheck" Style="{StaticResource CheckBoxBase}" Content="Клик-сквозь  (Ctrl+Alt+L)" Margin="5,0,0,8" Checked="ClickThrough_Changed" Unchecked="ClickThrough_Changed" />
                             <CheckBox x:Name="CompactCheck" Style="{StaticResource CheckBoxBase}" Content="Компактная полоска: FPS · ГП · ЦП" Margin="5,0,0,8" Checked="Compact_Changed" Unchecked="Compact_Changed" ToolTip="Скрывает всё, кроме названия и трёх главных показателей. Повторное нажатие на кнопку рядом с LIVE разворачивает виджет" />
                             <CheckBox x:Name="CompactTempsCheck" Style="{StaticResource CheckBoxBase}" Content="Температуры ГП и ЦП в компактной полоске" FontSize="11.5" Margin="24,0,0,8" Checked="CompactTemps_Changed" Unchecked="CompactTemps_Changed" />
@@ -416,6 +417,9 @@
 
                             <TextBlock x:Name="DisksTitleText" Style="{StaticResource SectionLabel}" Text="НАКОПИТЕЛИ · ЧТО ПОКАЗЫВАТЬ" Margin="5,15,0,6" />
                             <StackPanel x:Name="DisksPanel" />
+                        <TextBlock x:Name="HidTitleText" Style="{StaticResource SectionLabel}" Text="БЕСПРОВОДНАЯ ПЕРИФЕРИЯ · HID" Margin="5,15,0,6" />
+                        <CheckBox x:Name="ShowHidCheck" Style="{StaticResource CheckBoxBase}" Content="Показывать заряд HID-батареи в окне мониторинга" Margin="5,0,0,7" Checked="ShowHid_Changed" Unchecked="ShowHid_Changed" />
+                        <TextBlock x:Name="HidSettingsStatus" TextWrapping="Wrap" FontSize="10.6" Foreground="{StaticResource MutedBrush}" Margin="5,0,4,0" Text="Поиск беспроводных мышей и клавиатур…" />
                             <Border CornerRadius="15" BorderBrush="#1D4E6B" BorderThickness="1" Padding="14,12,14,13" Margin="2,15,2,0">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">

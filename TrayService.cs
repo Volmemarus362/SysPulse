@@ -190,12 +190,15 @@ public sealed class TrayService : IDisposable
                 const int d = 7;
                 path.AddArc(1, 1, d, d, 180, 90); path.AddArc(24, 1, d, d, 270, 90);
                 path.AddArc(24, 24, d, d, 0, 90); path.AddArc(1, 24, d, d, 90, 90); path.CloseFigure();
-                using var bg = new SolidBrush(Color.FromArgb(14, 23, 34));
-                using var ring = new Pen(accent, 1.8f);
+                // Светлая акцентная плитка: тёмный значок #0E1722 сливался с панелью задач.
+                using var bg = new System.Drawing.Drawing2D.LinearGradientBrush(
+                    new Rectangle(1, 1, 30, 30), accent, Color.FromArgb(
+                        Math.Min(255, accent.R + 36), Math.Min(255, accent.G + 36), Math.Min(255, accent.B + 36)), 55f);
+                using var ring = new Pen(Color.FromArgb(170, 255, 255, 255), 1.1f);
                 g.FillPath(bg, path); g.DrawPath(ring, path);
-                using var font = new Font("Bahnschrift", text.Length >= 3 ? 12.5f : 13.5f, System.Drawing.FontStyle.Bold, GraphicsUnit.Pixel);
+                using var font = new Font("Segoe UI", text.Length >= 3 ? 12.5f : 14f, System.Drawing.FontStyle.Bold, GraphicsUnit.Pixel);
                 using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                using var fg = new SolidBrush(Color.FromArgb(240, 250, 252));
+                using var fg = new SolidBrush(Color.FromArgb(7, 18, 28));
                 g.DrawString(text, font, fg, new RectangleF(0, 0, 32, 33), sf);
             }
             IntPtr h = bmp.GetHicon();

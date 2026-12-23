@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using SysPulse.Services;
 using Color = System.Windows.Media.Color;
 using Point = System.Windows.Point;
 using FontWeight = System.Windows.FontWeight;
@@ -21,16 +22,16 @@ internal static class StudioCompact
 
     private sealed class Metrics
     {
-        public bool Fps, GpuLoad, GpuTemp, CpuLoad, CpuTemp;
+        public bool Fps, GpuLoad, GpuTemp, CpuLoad, CpuTemp, Hid;
         public bool Gpu => GpuLoad || GpuTemp;
         public bool Cpu => CpuLoad || CpuTemp;
-        public bool Any => Fps || Gpu || Cpu;
+        public bool Any => Fps || Gpu || Cpu || Hid;
     }
 
     private sealed class Layout
     {
         public double Tile, ValueFont, TempFont, LabelFont, Gap, IconGap, TempGap, Start, Total;
-        public double FpsW, GpuW, CpuW;
+        public double FpsW, GpuW, CpuW, HidW;
         public bool ShowClock, Brand;
         public double ClockX, ClockW, ContentRight;
     }
@@ -38,8 +39,8 @@ internal static class StudioCompact
     private static Metrics Read(AppSettings cfg) => new()
     {
         Fps = cfg.IsEnabled(MetricKind.Fps),
-        GpuLoad = cfg.IsEnabled(MetricKind.GpuLoad), GpuTemp = cfg.IsEnabled(MetricKind.GpuTemp),
-        CpuLoad = cfg.IsEnabled(MetricKind.CpuLoad), CpuTemp = cfg.IsEnabled(MetricKind.CpuTemp),
+        GpuLoad = cfg.IsEnabled(MetricKind.GpuLoad), GpuTemp = cfg.CompactShowTemps && cfg.IsEnabled(MetricKind.GpuTemp),
+        CpuLoad = cfg.IsEnabled(MetricKind.CpuLoad), CpuTemp = cfg.CompactShowTemps && cfg.IsEnabled(MetricKind.CpuTemp),
     };
 
     private static string GpuMain(SensorSnapshot s, Metrics m)
@@ -55,6 +56,14 @@ internal static class StudioCompact
     private static string GpuTempText(SensorSnapshot s) => s.GpuOk ? Fmt.N(s.GpuTemp) + "°" : "—";
     private static string CpuTempText(SensorSnapshot s) => s.CpuTempC.HasValue ? Fmt.N(s.CpuTempC.Value) + "°" : "—";
     private static string FpsMain(SensorSnapshot s) => s.FpsOk ? Fmt.N(Math.Round(s.Fps)) : "—";
+    private static WirelessBatteryInfo? Battery(SensorSnapshot s) => s.WirelessBatteries.FirstOrDefault(b => b.ReportsLevel);
+    private static string HidMain(SensorSnapshot s)
+    {
+        var levels = s.WirelessBatteries.Where(b => b.ReportsLevel).Select(b => b.Percent!.Value + "%").ToArray();
+        if (levels.Length == 0) return "—";
+        // В компактной полоске несколько устройств записываются плотнее: 95/64/22%.
+        return levels.Length == 1 ? levels[0] : string.Join("/", levels.Select(v => v.TrimEnd('%'))) + "%";
+    }
 
     private static double TextW(Painter p, string text, double size, FontWeight w, string fam) => p.MakeText(text, size, Painter.Br(Colors.White), w, fam).Width;
 
@@ -76,11 +85,12 @@ internal static class StudioCompact
         }
         double fpsW = m.Fps ? W(FpsMain(s), "FPS", null) : 0;
         string? gTemp = m.GpuLoad && m.GpuTemp ? GpuTempText(s) : null;
-        string? cTemp = m.CpuLoad && m.CpuTemp ? CpuTempText(s) : null;
+        string? ctemp = m.CpuLoad && m.CpuTemp ? CpuTempText(s) : null;
         double gpuW = m.Gpu ? W(GpuMain(s, m), "GPU", gTemp) : 0;
-        double cpuW = m.Cpu ? W(CpuMain(s, m), "CPU", cTemp) : 0;
-        int count = (m.Fps ? 1 : 0) + (m.Gpu ? 1 : 0) + (m.Cpu ? 1 : 0);
-        double total = fpsW + gpuW + cpuW + gap * Math.Max(0, count - 1);
+        double cpuW = m.Cpu ? W(CpuMain(s, m), "CPU", ctemp) : 0;
+        double hidW = m.Hid ? W(HidMain(s), "HID", null) : 0;
+        int count = (m.Fps ? 1 : 0) + (m.Gpu ? 1 : 0) + (m.Cpu ? 1 : 0) + (m.Hid ? 1 : 0);
+        double total = fpsW + gpuW + cpuW + hidW + gap * Math.Max(0, count - 1);
         bool brand = hd.BrandRight > 0;
         double rightLimit = hd.Toggle.X - 8;
         double clockW = 55, clockGap = 7;
@@ -93,7 +103,7 @@ internal static class StudioCompact
         return new Layout
         {
             Tile = tile, ValueFont = valFont, TempFont = tempFont, LabelFont = labelFont, Gap = gap, IconGap = iconGap, TempGap = tempGap,
-            FpsW = fpsW, GpuW = gpuW, CpuW = cpuW, Total = total, Start = start, Brand = brand,
+            FpsW = fpsW, GpuW = gpuW, CpuW = cpuW, HidW = hidW, Total = total, Start = start, Brand = brand,
             ShowClock = showClock, ClockW = clockW, ClockX = rightLimit - clockW, ContentRight = rightLimit,
         };
     }
@@ -105,9 +115,12 @@ internal static class StudioCompact
         var hd = StudioDraw.Header(p, k, w, h, s, cfg, compact: true);
         Toggle = hd.Toggle; Hide = hd.Hide;
         var m = Read(cfg);
+        // Заряд — полноценный слот полоски, наравне с FPS/ГП/ЦП. Если данных ещё нет,
+        // показываем «—» и сохраняем место стабильным. Часы и бренд уступают ему первыми.
+        m.Hid = cfg.ShowHidBattery;
         if (!m.Any) return;
         Layout? lay = null;
-        foreach (double scale in new[] { 1.0, 0.95, 0.90, 0.86 })
+        foreach (double scale in new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70 })
         {
             var cand = MeasureLayout(p, k, w, h, hd, s, m, scale, cfg.ShowClock);
             lay = cand;
@@ -119,29 +132,36 @@ internal static class StudioCompact
         double x = lay.Start;
         if (m.Fps)
         {
-            DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, "speedo", CG);
+            DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, "speedo", k.Tone(3));
             DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, FpsMain(s), null, "FPS",
-                s.FpsOk ? k.Text : k.Dim, CG, null);
+                s.FpsOk ? k.Text : k.Dim, k.Tone(3), null);
             x += lay.FpsW + lay.Gap;
         }
         if (m.Gpu)
         {
-            DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, "gpu", k.Horizon ? k.Accent : CT);
+            DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, "gpu", k.Horizon ? k.Accent : k.Tone(0));
             string main = GpuMain(s, m);
             string? sec = m.GpuLoad && m.GpuTemp ? GpuTempText(s) : null;
             Color mainColor = m.GpuLoad ? (s.GpuOk ? k.Text : k.Dim) : (s.GpuOk ? Painter.TempColor(s.GpuTemp) : k.Dim);
             Color? secColor = sec != null ? (s.GpuOk ? Painter.TempColor(s.GpuTemp) : k.Dim) : null;
-            DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, main, sec, "GPU", mainColor, k.Horizon ? k.Accent : CT, secColor, lay.TempFont, lay.TempGap);
+            DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, main, sec, "GPU", mainColor, k.Horizon ? k.Accent : k.Tone(0), secColor, lay.TempFont, lay.TempGap);
             x += lay.GpuW + lay.Gap;
         }
         if (m.Cpu)
         {
-            DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, "cpu", k.Horizon ? k.Accent2 : CB);
+            DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, "cpu", k.Horizon ? k.Accent2 : k.Tone(1));
             string main = CpuMain(s, m);
             string? sec = m.CpuLoad && m.CpuTemp ? CpuTempText(s) : null;
             Color mainColor = m.CpuLoad ? k.Text : (s.CpuTempC.HasValue ? Painter.TempColor(s.CpuTempC.Value) : k.Dim);
             Color? secColor = sec != null ? (s.CpuTempC.HasValue ? Painter.TempColor(s.CpuTempC.Value) : k.Dim) : null;
-            DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, main, sec, "CPU", mainColor, k.Horizon ? k.Accent2 : CB, secColor, lay.TempFont, lay.TempGap);
+            DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, main, sec, "CPU", mainColor, k.Horizon ? k.Accent2 : k.Tone(1), secColor, lay.TempFont, lay.TempGap);
+            x += lay.CpuW + lay.Gap;
+        }
+        if (m.Hid)
+        {
+            DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, "hid", k.Tone(4));
+            DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, HidMain(s), null, "HID",
+                k.Text, k.Tone(4), null);
         }
         if (lay.ShowClock)
         {
@@ -205,6 +225,16 @@ internal static class StudioCompact
             p.Dc.DrawLine(pen, new Point(cx - bw * 0.06, cyy - tile * 0.045), new Point(cx + bw * 0.26, cyy - tile * 0.045));
             p.Dc.DrawLine(pen, new Point(cx, by + bh), new Point(cx, by + bh + tile * 0.075));
             p.Dc.DrawLine(pen, new Point(bx + bw * 0.32, by + bh + tile * 0.075), new Point(bx + bw * 0.68, by + bh + tile * 0.075));
+        }
+        else if (kind == "hid")
+        {
+            // Батарея: контур с выступом и заполнением.
+            double bw = tile * 0.54, bh = tile * 0.30;
+            double r = Math.Max(1, tile * 0.055);
+            p.Dc.DrawRoundedRectangle(null, pen, new Rect(cx - bw / 2, cyy - bh / 2, bw - r, bh), r, r);
+            p.Dc.DrawRoundedRectangle(Painter.Br(ink), null, new Rect(cx - bw / 2 + bw - r + 1.2, cyy - bh * 0.22, r, bh * 0.44), r * 0.4, r * 0.4);
+            double fill = Math.Max(0, (bw - r - tile * 0.14) * 0.78);
+            p.Dc.DrawRoundedRectangle(Painter.Br(ink), null, new Rect(cx - bw / 2 + tile * 0.07, cyy - bh / 2 + tile * 0.065, Math.Max(tile * 0.07, fill), bh - tile * 0.13), r * 0.6, r * 0.6);
         }
         else
         {

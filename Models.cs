@@ -8,6 +8,7 @@ public enum MetricKind
 {
     GpuLoad,
     GpuTemp,
+    GpuHotspot,
     GpuMemory,
     GpuPower,
     CpuLoad,
@@ -29,6 +30,7 @@ public static class MetricCatalog
     {
         new(MetricKind.GpuLoad,  "Загрузка ГП",              "Насколько занят графический процессор",        "gpu",     "GPU"),
         new(MetricKind.GpuTemp,  "Температура ГП",           "Температура ядра видеокарты",                  "gpu",     "GPU"),
+        new(MetricKind.GpuHotspot,"Температура GPU Hotspot",  "Горячая точка видеокарты · только если датчик поддерживается", "gpu",   "HOT"),
         new(MetricKind.GpuMemory,"Видеопамять",              "Занято и всего видеопамяти",                   "gpu",     "VRAM"),
         new(MetricKind.GpuPower, "Питание ГП",               "Текущее энергопотребление видеокарты",         "gpu",     "W"),
         new(MetricKind.CpuLoad,  "Загрузка ЦП",              "Суммарная загрузка процессора",                "cpu",     "CPU"),
@@ -48,10 +50,10 @@ public static class MetricCatalog
 
     public static readonly MetricKind[] DefaultEnabledOrder =
     {
-        MetricKind.GpuLoad, MetricKind.GpuTemp, MetricKind.CpuLoad, MetricKind.CpuTemp, MetricKind.CpuCores,
+        MetricKind.GpuLoad, MetricKind.GpuTemp, MetricKind.GpuHotspot, MetricKind.GpuMemory, MetricKind.GpuPower,
+        MetricKind.CpuLoad, MetricKind.CpuTemp, MetricKind.CpuCores,
         MetricKind.RamUsage, MetricKind.RamSpeed, MetricKind.Fps,
         MetricKind.SsdTemp, MetricKind.SsdLoad, MetricKind.MoboTemp,
-        MetricKind.GpuMemory, MetricKind.GpuPower,
     };
 
     public static readonly string[] DefaultDisabled = { nameof(MetricKind.GpuMemory), nameof(MetricKind.GpuPower) };
@@ -103,6 +105,10 @@ public sealed class AppSettings
     public bool AutoStart { get; set; } = false;
     /// <summary>Показывать часы в шапке виджета.</summary>
     public bool ShowClock { get; set; } = true;
+    /// <summary>Показывать заряд беспроводной мыши/клавиатуры в заголовке и компактной полосе.</summary>
+    public bool ShowHidBattery { get; set; } = true;
+    /// <summary>Оформление окна центра: studio — тёмные панели центра, classic — оформление страницы настроек.</summary>
+    public string UiStyle { get; set; } = "studio";
     /// <summary>Режим значка трея: default (логотип), gpu_temp, cpu_temp, ram.</summary>
     public string TrayIconMode { get; set; } = "gpu_temp";
     public bool HotkeysEnabled { get; set; } = true;
@@ -110,7 +116,7 @@ public sealed class AppSettings
     public string HotkeyClickThrough { get; set; } = "Ctrl+Alt+L";
     public string HotkeyToggleCompact { get; set; } = "Ctrl+Alt+H";
     public int HistoryMinutes { get; set; } = 30;
-    public int TopProcessCount { get; set; } = 5;
+    public int TopProcessCount { get; set; } = 8;
     /// <summary>auto — системное управление, manual/quiet/game/max — программная кривая.</summary>
     public string FanMode { get; set; } = "auto";
     public int FanManualPercent { get; set; } = 50;
@@ -146,8 +152,10 @@ public sealed class AppSettings
             Format = "vertical";
         }
         Format = string.Equals(Format, "horizontal", StringComparison.OrdinalIgnoreCase) ? "horizontal" : "vertical";
-        if (string.IsNullOrWhiteSpace(VerticalTheme)) VerticalTheme = "graphite";
-        if (string.IsNullOrWhiteSpace(HorizontalTheme)) HorizontalTheme = "horizon";
+        VerticalTheme = (VerticalTheme ?? "").Trim().ToLowerInvariant();
+        HorizontalTheme = (HorizontalTheme ?? "").Trim().ToLowerInvariant();
+        if (VerticalTheme is not ("graphite" or "obsidian" or "neon" or "paper" or "midnight" or "ember")) VerticalTheme = "graphite";
+        if (HorizontalTheme is not ("horizon" or "horizon-obsidian" or "horizon-ember" or "horizon-graphite" or "horizon-neon" or "horizon-midnight")) HorizontalTheme = "horizon";
         Theme = Format == "horizontal" ? HorizontalTheme : VerticalTheme;
         Scale = double.IsFinite(Scale) ? Math.Clamp(Scale, 0.6, 2.0) : 1.0;
         Language = Loc.Normalize(Language);
@@ -163,6 +171,8 @@ public sealed class AppSettings
         {
             if (!MetricOrder.Contains(k.ToString())) MetricOrder.Add(k.ToString());
         }
+        // Порядок, выбранный пользователем стрелками, сохраняется как есть.
+        // Новые показатели добавляются в конец; начальный порядок уже сгруппирован в MetricCatalog.
         DisabledMetrics = (DisabledMetrics ?? new List<string>()).Where(valid.Contains).Distinct().ToList();
         if (BackgroundOpacity is < 0.35 or > 1.0) BackgroundOpacity = 0.94;
         if (TrayIconMode is not ("default" or "gpu_temp" or "cpu_temp" or "ram")) TrayIconMode = "gpu_temp";
@@ -171,7 +181,7 @@ public sealed class AppSettings
         HotkeyToggleCompact = string.IsNullOrWhiteSpace(HotkeyToggleCompact) ? "Ctrl+Alt+H" : HotkeyToggleCompact.Trim();
         HotkeySettings = HotkeySettings.Trim(); HotkeyClickThrough = HotkeyClickThrough.Trim();
         HistoryMinutes = Math.Clamp(HistoryMinutes <= 0 ? 30 : HistoryMinutes, 1, 720);
-        TopProcessCount = Math.Clamp(TopProcessCount <= 0 ? 5 : TopProcessCount, 1, 12);
+            TopProcessCount = Math.Clamp(TopProcessCount <= 0 ? 8 : TopProcessCount, 1, 20);
         if (FanMode is not ("auto" or "manual" or "quiet" or "game" or "max")) FanMode = "auto";
         FanManualPercent = Math.Clamp(FanManualPercent, 0, 100);
         FanHysteresisC = Math.Clamp(FanHysteresisC, 0, 15);
@@ -210,6 +220,10 @@ public sealed class SensorSnapshot
     public string GpuStatus { get; set; } = "";
     public double GpuLoad { get; set; }
     public double GpuTemp { get; set; }
+    /// <summary>Температура горячей точки (hotspot) с датчика LHM, если поддерживается.</summary>
+    public double? GpuHotspotC { get; set; }
+    /// <summary>Автоопределённые компоненты для диагностики.</summary>
+    public List<string> HardwareInventory { get; set; } = new();
     public double GpuMemUsedMb { get; set; }
     public double GpuMemTotalMb { get; set; }
     public double GpuPowerW { get; set; }
@@ -282,6 +296,8 @@ public sealed class SensorSnapshot
     // History for sparklines (oldest -> newest)
     public double[] CpuHistory { get; set; } = Array.Empty<double>();
     public double[] GpuHistory { get; set; } = Array.Empty<double>();
+    /// <summary>Беспроводные мыши/клавиатуры, реально сообщившие уровень заряда (HID / Bluetooth).</summary>
+    public IReadOnlyList<Services.WirelessBatteryInfo> WirelessBatteries { get; set; } = Array.Empty<Services.WirelessBatteryInfo>();
 
     public string GpuTitle => GpuOk && !string.IsNullOrWhiteSpace(GpuName) ? CleanGpuName(GpuName) : "Видеокарта";
 

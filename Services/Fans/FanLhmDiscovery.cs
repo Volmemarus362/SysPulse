@@ -48,6 +48,9 @@ internal static class FanLhmDiscovery
 
     private static void ScanHardware(IHardware hw, List<FanChannelBinding> list, HashSet<string> seen)
     {
+        // Видеокартой управляет отдельный NVML-канал SysPulse. Не дублируем её здесь:
+        // два независимых писателя в один GPU-вентилятор конфликтуют между собой.
+        if (hw.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel) return;
         ISensor[] sensors;
         try { sensors = hw.Sensors; }
         catch { sensors = Array.Empty<ISensor>(); }

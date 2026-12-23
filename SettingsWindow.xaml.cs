@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using SysPulse.Services;
 using SysPulse.Themes;
 
@@ -9,6 +10,34 @@ namespace SysPulse;
 
 public partial class SettingsWindow : Window
 {
+    /// <summary>Когда окно встроено вкладкой в единый центр, его шапка управляет внешним окном.</summary>
+    public bool IsEmbedded { get; private set; }
+    public event Action? EmbeddedCloseRequested;
+    public event Action? EmbeddedDragRequested;
+    public void PrepareForEmbedding()
+    {
+        IsEmbedded = true;
+        Title = "SysPulse — Настройки";
+        // В едином окне убираем внутреннюю «рамку в рамке» и её дублирующий заголовок.
+        RootFrame.Margin = new Thickness(0);
+        RootFrame.CornerRadius = new CornerRadius(0);
+        RootFrame.BorderThickness = new Thickness(0);
+        RootFrame.BorderBrush = null;
+        RootFrame.Background = Brushes.Transparent;
+        HeaderGrid.Visibility = Visibility.Collapsed;
+        ((Grid)RootFrame.Child).RowDefinitions[0].Height = new GridLength(0);
+        ContentRoot.Margin = new Thickness(2, 2, 4, 2);
+    }
+    /// <summary>Отдаёт корневой элемент настроек для вкладки и освежает данные из модели.</summary>
+    public FrameworkElement TakeEmbeddedContent()
+    {
+        PrepareForEmbedding();
+        var element = (FrameworkElement)Content;
+        Content = null;
+        ReloadFromSettings();
+        return element;
+    }
+    public void RefreshFromModel() => ReloadFromSettings();
     private readonly AppSettings _settings;
     private readonly Action _onChanged;
     private readonly Action _onRequestHelper;
@@ -16,6 +45,7 @@ public partial class SettingsWindow : Window
     private sealed record MetricRowControls(CheckBox Check, Button First, Button Up, Button Down, Button Last);
     private readonly Dictionary<MetricKind, MetricRowControls> _rows = new();
     private readonly Dictionary<string, Button> _themeCards = new();
+    private readonly DispatcherTimer _hidTimer;
     private bool _loading = true;
 
     public SettingsWindow(AppSettings settings, Action onChanged, Action onRequestHelper, IReadOnlyList<DiskMeta>? disks = null)
@@ -25,6 +55,10 @@ public partial class SettingsWindow : Window
         _onRequestHelper = onRequestHelper;
         _disks = disks ?? Array.Empty<DiskMeta>();
         InitializeComponent();
+        _hidTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _hidTimer.Tick += (_, _) => UpdateHidStatus();
+        _hidTimer.Start();
+        Closed += (_, _) => _hidTimer.Stop();
         ApplyLanguage();
         Loaded += (_, _) => ReloadFromSettings();
     }
@@ -39,10 +73,12 @@ public partial class SettingsWindow : Window
             ScaleSlider.Value = Math.Round(Fmt.Clamp(_settings.Scale, 0.60, 2.0) * 100);
             ScaleValueText.Text = $"{ScaleSlider.Value:0}%";
             TopmostCheck.IsChecked = _settings.Topmost;
+            ShowClockCheck.IsChecked = _settings.ShowClock;
             ClickThroughCheck.IsChecked = _settings.ClickThrough;
             CompactCheck.IsChecked = _settings.Compact;
             CompactTempsCheck.IsChecked = _settings.CompactShowTemps;
             HideTongueCheck.IsChecked = _settings.HideTongueEnabled;
+            if (ShowHidCheck != null) ShowHidCheck.IsChecked = _settings.ShowHidBattery;
             AutoStartCheck.IsChecked = AutoStartService.IsEnabled();
             UpdatePollButtons();
             UpdateLanguageButtons();
@@ -51,11 +87,27 @@ public partial class SettingsWindow : Window
             BuildThemeCards();
             BuildMetricRows();
             BuildDiskRows();
+            UpdateHidStatus();
         }
         finally
         {
             _loading = false;
         }
+    }
+
+    public void StopEmbeddedTimers() => _hidTimer.Stop();
+
+    private void UpdateHidStatus()
+    {
+        var devices = WirelessBatteryService.LatestDevices;
+        if (HidSettingsStatus == null) return;
+        if (devices.Count == 0)
+        {
+            HidSettingsStatus.Text = Loc.T("Нет подключённых HID-устройств с зарядом. Поддерживаются совместимые Bluetooth-аксессуары и беспроводные мыши/клавиатуры с HID-отчётом батареи.");
+            return;
+        }
+        HidSettingsStatus.Text = string.Join("   ·   ", devices.Where(d => d.ReportsLevel).Select(d => $"{d.Name} — {d.Percent}%{(d.IsCharging == true ? " ⚡" : "")}"));
+        HidTitleText.Text = Loc.T("БЕСПРОВОДНАЯ ПЕРИФЕРИЯ · HID");
     }
 
     // ───────────────────────── Темы ─────────────────────────
@@ -387,14 +439,16 @@ public partial class SettingsWindow : Window
 
     private void UpdateArrowStates()
     {
+        var groups = OrderedGroups();
         for (int i = 0; i < _settings.MetricOrder.Count; i++)
         {
             if (!Enum.TryParse<MetricKind>(_settings.MetricOrder[i], out var kind)) continue;
             if (!_rows.TryGetValue(kind, out var parts)) continue;
-            SetArrowEnabled(parts.First, i > 0);
-            SetArrowEnabled(parts.Up, i > 0);
-            SetArrowEnabled(parts.Down, i < _settings.MetricOrder.Count - 1);
-            SetArrowEnabled(parts.Last, i < _settings.MetricOrder.Count - 1);
+            int groupIndex = groups.IndexOf(MetricCatalog.Get(kind).Group);
+            SetArrowEnabled(parts.First, groupIndex > 0);
+            SetArrowEnabled(parts.Up, groupIndex > 0);
+            SetArrowEnabled(parts.Down, groupIndex >= 0 && groupIndex < groups.Count - 1);
+            SetArrowEnabled(parts.Last, groupIndex >= 0 && groupIndex < groups.Count - 1);
         }
     }
 
@@ -421,12 +475,13 @@ public partial class SettingsWindow : Window
     private void MoveMetricToEdge(object sender, bool toEnd)
     {
         if (sender is not Button { Tag: MetricKind kind }) return;
-        var name = kind.ToString();
-        int index = _settings.MetricOrder.IndexOf(name);
-        if (index < 0 || (toEnd && index == _settings.MetricOrder.Count - 1) || (!toEnd && index == 0)) return;
-        _settings.MetricOrder.RemoveAt(index);
-        if (toEnd) _settings.MetricOrder.Add(name);
-        else _settings.MetricOrder.Insert(0, name);
+        var groups = OrderedGroups();
+        string group = MetricCatalog.Get(kind).Group;
+        int index = groups.IndexOf(group);
+        if (index < 0 || (toEnd && index == groups.Count - 1) || (!toEnd && index == 0)) return;
+        groups.RemoveAt(index);
+        if (toEnd) groups.Add(group); else groups.Insert(0, group);
+        ApplyGroupOrder(groups);
         BuildMetricRows();
         _onChanged();
     }
@@ -434,13 +489,44 @@ public partial class SettingsWindow : Window
     private void MoveMetric(object sender, int delta)
     {
         if (sender is not Button { Tag: MetricKind kind }) return;
-        var name = kind.ToString();
-        int index = _settings.MetricOrder.IndexOf(name);
+        var groups = OrderedGroups();
+        string group = MetricCatalog.Get(kind).Group;
+        int index = groups.IndexOf(group);
         int target = index + delta;
-        if (index < 0 || target < 0 || target >= _settings.MetricOrder.Count) return;
-        (_settings.MetricOrder[index], _settings.MetricOrder[target]) = (_settings.MetricOrder[target], _settings.MetricOrder[index]);
+        if (index < 0 || target < 0 || target >= groups.Count) return;
+        // Вертикальный вид рисует один показатель группой (ГП, ЦП, ОЗУ…), поэтому стрелка
+        // перемещает весь аппаратный блок. Внутренний порядок строк блока сохраняется.
+        groups.RemoveAt(index);
+        groups.Insert(target, group);
+        ApplyGroupOrder(groups);
         BuildMetricRows();
         _onChanged();
+    }
+
+    private List<string> OrderedGroups()
+    {
+        var result = new List<string>();
+        foreach (string name in _settings.MetricOrder)
+        {
+            if (!Enum.TryParse<MetricKind>(name, out var kind)) continue;
+            string group = MetricCatalog.Get(kind).Group;
+            if (!result.Contains(group)) result.Add(group);
+        }
+        return result;
+    }
+
+    private void ApplyGroupOrder(List<string> groups)
+    {
+        var original = _settings.MetricOrder.ToList();
+        var ordered = new List<string>(original.Count);
+        foreach (string group in groups)
+            foreach (string name in original)
+                if (Enum.TryParse<MetricKind>(name, out var kind) && MetricCatalog.Get(kind).Group == group)
+                    ordered.Add(name);
+        foreach (string name in original)
+            if (!ordered.Contains(name)) ordered.Add(name);
+        _settings.MetricOrder.Clear();
+        _settings.MetricOrder.AddRange(ordered);
     }
 
     // ───────────────────────── Накопители ─────────────────────────
@@ -521,6 +607,13 @@ public partial class SettingsWindow : Window
         _onChanged();
     }
 
+    private void ShowClock_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading || ShowClockCheck == null) return;
+        _settings.ShowClock = ShowClockCheck.IsChecked == true;
+        _onChanged();
+    }
+
     private void ClickThrough_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading || ClickThroughCheck == null) return;
@@ -546,6 +639,13 @@ public partial class SettingsWindow : Window
     {
         if (_loading || HideTongueCheck == null) return;
         _settings.HideTongueEnabled = HideTongueCheck.IsChecked == true;
+        _onChanged();
+    }
+
+    private void ShowHid_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading || ShowHidCheck == null) return;
+        _settings.ShowHidBattery = ShowHidCheck.IsChecked == true;
         _onChanged();
     }
 
@@ -606,6 +706,7 @@ public partial class SettingsWindow : Window
         try
         {
             TopmostCheck.IsChecked = _settings.Topmost;
+            ShowClockCheck.IsChecked = _settings.ShowClock;
             ClickThroughCheck.IsChecked = _settings.ClickThrough;
             CompactCheck.IsChecked = _settings.Compact;
             CompactTempsCheck.IsChecked = _settings.CompactShowTemps;
@@ -659,6 +760,7 @@ public partial class SettingsWindow : Window
             BackgroundTitleText.Text = Loc.T("ФОН ВИДЖЕТА");
             BehaviorTitleText.Text = Loc.T("ПОВЕДЕНИЕ");
             TopmostCheck.Content = Loc.T("Поверх всех окон");
+            ShowClockCheck.Content = Loc.T("Показывать часы в шапке виджета");
             ClickThroughCheck.Content = Loc.T("Клик-сквозь  (Ctrl+Alt+L)");
             CompactCheck.Content = Loc.T("Компактная полоска: FPS · ГП · ЦП");
             CompactCheck.ToolTip = Loc.T("Оставляет название и краткую сводку. Стрелка в заголовке разворачивает виджет обратно");
@@ -699,12 +801,16 @@ public partial class SettingsWindow : Window
     {
         if (e.ButtonState == MouseButtonState.Pressed && e.OriginalSource is not Button)
         {
-            try { DragMove(); }
+            try { if (IsEmbedded) EmbeddedDragRequested?.Invoke(); else DragMove(); }
             catch { /* DragMove может бросить, если кнопка мыши уже отпущена */ }
         }
     }
 
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private void Close_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsEmbedded) EmbeddedCloseRequested?.Invoke();
+        else Close();
+    }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {

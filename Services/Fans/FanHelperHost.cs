@@ -47,8 +47,8 @@ internal sealed class FanHelperHost : IDisposable
     {
         if (Interlocked.Exchange(ref _started, 1) != 0) return;
         _log("FAN: запуск хоста вентиляторов, канал команд " + FanProtocol.ControlPipeName);
-        try { _controller.RestoreAll("helper-start", safety: false); }
-        catch (Exception ex) { _log("FAN restore on start: " + ex); }
+        // Старт помощника — только обнаружение. Ни одна запись в канал не выполняется,
+        // пока пользователь явно не применит режим; восстанавливаем только собственные записи.
         _serverTask = Task.Run(ServerLoopAsync);
         _watchdogThread = new Thread(WatchdogLoop) { IsBackground = true, Name = "SysPulse-FanWatchdog" };
         _watchdogThread.Start();

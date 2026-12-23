@@ -27,6 +27,8 @@ public sealed class FpsTracker : IDisposable
     // но их Present-события — не «FPS в игре». Их не показываем и в резервном выборе.
     private static readonly HashSet<string> NonGameApps = new(StringComparer.OrdinalIgnoreCase)
     {
+        "wallpaper32", "wallpaper64", "wallpaper_engine", "DeepSeek Harness", "DeepSeekHarness", "dsh", "electron",
+        "Code", "devenv", "notepad", "Notepad", "Taskmgr", "CalculatorApp", "ApplicationFrameHost",
         "dwm", "explorer", "csrss", "SearchHost", "SearchApp", "StartMenuExperienceHost",
         "ShellExperienceHost", "TextInputHost", "ApplicationFrameHost", "SystemSettings",
         "LockApp", "Widgets", "WidgetService", "sihost", "taskhostw", "RuntimeBroker",
@@ -37,6 +39,9 @@ public sealed class FpsTracker : IDisposable
         "SysPulse", "powershell", "pwsh", "conhost", "WindowsTerminal", "OpenConsole",
         "NVIDIA Overlay", "nvsphelper64", "RadeonSoftware", "ArmouryCrate.UserSessionHelper",
     };
+    /// <summary>Единый фильтр для FPS и игровых сессий: рабочие столы, браузеры, мессенджеры и инструменты — не игры.</summary>
+    public static bool IsGameActivity(string? app) => !string.IsNullOrWhiteSpace(app) && !IsNonGame(app);
+
     private readonly object _sync = new();
     private readonly Dictionary<uint, Window> _windows = new();
     private readonly StringBuilder _stderr = new();

@@ -34,6 +34,9 @@ internal sealed class FanHardwareController
     private readonly object _gate;
     private readonly List<FanChannelBinding> _bindings = new();
     private readonly Dictionary<string, FanChannelBinding> _byId = new(StringComparer.Ordinal);
+    // Каналы, которые изменил именно этот экземпляр SysPulse. Возврат в Auto касается
+    // только их: чужие настройки BIOS/других программ и нетронутые каналы не трогаем.
+    private readonly HashSet<string> _owned = new(StringComparer.Ordinal);
 
     private double? _cpuC;
     private double? _boardC;
@@ -88,6 +91,7 @@ internal sealed class FanHardwareController
                 _bindings.Add(b);
                 if (b.Info.Available && b.Control != null) _byId[b.Info.Id] = b;
             }
+            _owned.RemoveWhere(id => !_byId.ContainsKey(id));
             _refreshes++;
             if (_refreshes == 1 || _refreshes % 60 == 0)
             {
@@ -153,16 +157,7 @@ internal sealed class FanHardwareController
     {
         lock (_gate)
         {
-            foreach (var b in _bindings)
-            {
-                if (b.Control == null || !b.Info.Available) continue;
-                try
-                {
-                    if (b.Control.ControlMode == ControlMode.Software) return true;
-                }
-                catch { }
-            }
-            return false;
+            return _owned.Count > 0;
         }
     }
 
@@ -192,6 +187,9 @@ internal sealed class FanHardwareController
 
             foreach (var (b, pct) in resolved)
             {
+                // Фиксируем владение до записи: если SetSoftware частично применился и бросил
+                // исключение, аварийный возврат обязан покрыть и этот канал.
+                _owned.Add(b.Info.Id);
                 try
                 {
                     b.Control!.SetSoftware((float)pct);
@@ -225,6 +223,7 @@ internal sealed class FanHardwareController
             try
             {
                 b.Control.SetDefault();
+                _owned.Remove(channel);
                 FanLhmDiscovery.RefreshDynamic(b);
                 return FanApplyResult.Success;
             }
@@ -266,19 +265,17 @@ internal sealed class FanHardwareController
 
     private void RestoreAllLocked(string reason, bool safety)
     {
-        bool wasSoftware = false;
-        foreach (var b in _bindings)
-        {
-            if (b.Control == null || !b.Info.Available) continue;
-            try { if (b.Control.ControlMode == ControlMode.Software) wasSoftware = true; } catch { }
-        }
-
+        bool wasSoftware = _owned.Count > 0;
         int failed = 0;
         var errors = new List<string>();
         foreach (var b in _bindings)
         {
-            if (b.Control == null || !b.Info.Available) continue;
-            try { b.Control.SetDefault(); }
+            if (b.Control == null || !b.Info.Available || !_owned.Contains(b.Info.Id)) continue;
+            try
+            {
+                b.Control.SetDefault();
+                _owned.Remove(b.Info.Id);
+            }
             catch (Exception ex)
             {
                 failed++;

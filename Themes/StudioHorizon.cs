@@ -9,7 +9,7 @@ using FontWeights = System.Windows.FontWeights;
 
 namespace SysPulse.Themes;
 
-internal enum HorizonPanelKind { GpuLoad, GpuTemp, CpuLoad, CpuTemp, CpuCores, RamUsage, RamSpeed, Fps, GpuMemory, GpuPower, Storage, Board }
+internal enum HorizonPanelKind { GpuLoad, GpuTemp, GpuHotspot, CpuLoad, CpuTemp, CpuCores, RamUsage, RamSpeed, Fps, GpuMemory, GpuPower, Storage, Board }
 
 /// <summary>
 /// Horizon нового поколения: адаптивный аналоговый пульт. В отличие от старых фиксированных
@@ -59,6 +59,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
         }
         Add(HorizonPanelKind.GpuLoad, MetricKind.GpuLoad);
         Add(HorizonPanelKind.GpuTemp, MetricKind.GpuTemp);
+        Add(HorizonPanelKind.GpuHotspot, MetricKind.GpuHotspot);
         Add(HorizonPanelKind.GpuMemory, MetricKind.GpuMemory);
         Add(HorizonPanelKind.GpuPower, MetricKind.GpuPower);
         Add(HorizonPanelKind.CpuLoad, MetricKind.CpuLoad);
@@ -155,6 +156,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
     {
         HorizonPanelKind.GpuLoad => _pal.Teal,
         HorizonPanelKind.GpuTemp => _pal.Amber,
+        HorizonPanelKind.GpuHotspot => Painter.Mix(_pal.Amber, _pal.Pink, 0.55),
         HorizonPanelKind.GpuMemory => Painter.Mix(_pal.Teal, _pal.Sky, 0.4),
         HorizonPanelKind.GpuPower => _pal.Amber,
         HorizonPanelKind.CpuLoad => _pal.Sky,
@@ -170,6 +172,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
     {
         HorizonPanelKind.GpuLoad => _pal.Sky,
         HorizonPanelKind.GpuTemp => _pal.Pink,
+        HorizonPanelKind.GpuHotspot => _pal.Amber,
         HorizonPanelKind.GpuMemory => _pal.Sky,
         HorizonPanelKind.GpuPower => _pal.Pink,
         HorizonPanelKind.CpuLoad => _pal.Teal,
@@ -185,6 +188,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
     {
         HorizonPanelKind.GpuLoad => "ЗАГРУЗКА GPU",
         HorizonPanelKind.GpuTemp => "ТЕМПЕРАТУРА GPU",
+        HorizonPanelKind.GpuHotspot => "GPU HOTSPOT",
         HorizonPanelKind.CpuLoad => "ЗАГРУЗКА CPU",
         HorizonPanelKind.CpuTemp => "ТЕМП. CPU",
         HorizonPanelKind.CpuCores => "ЗАГРУЗКА ПО ЯДРАМ",
@@ -220,6 +224,11 @@ internal sealed class StudioHorizonTheme : WidgetTheme
                 break;
             case HorizonPanelKind.GpuTemp:
                 DrawGaugeTile(p, card, left, right, labelBottom, bottom, s.GpuOk ? TempFraction(s.GpuTemp) : 0, s.GpuOk ? Temperature(s.GpuTemp) : "—", s.GpuOk ? Painter.TempColor(s.GpuTemp) : _k.Dim, s.GpuOk ? Painter.Mix(_pal.Amber, _pal.Pink, Fmt.Clamp01((s.GpuTemp - 55) / 35.0)) : _k.Dim, _pal.Amber, "", labelSize, s.GpuOk);
+                break;
+            case HorizonPanelKind.GpuHotspot:
+                bool okH = s.GpuHotspotC.HasValue;
+                double ht = s.GpuHotspotC ?? 0;
+                DrawGaugeTile(p, card, left, right, labelBottom, bottom, okH ? TempFraction(ht) : 0, okH ? Temperature(ht) : "—", okH ? Painter.TempColor(ht) : _k.Dim, okH ? Painter.Mix(_pal.Amber, _pal.Pink, Fmt.Clamp01((ht - 65) / 35.0)) : _k.Dim, _pal.Pink, okH ? "" : Loc.T("датчик недоступен"), labelSize, okH);
                 break;
             case HorizonPanelKind.CpuLoad:
                 DrawGaugeTile(p, card, left, right, labelBottom, bottom, s.CpuLoad / 100.0, Fmt.N(Math.Round(s.CpuLoad)) + "%", _k.Text, accent, accent2, "", labelSize);

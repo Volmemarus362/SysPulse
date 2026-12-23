@@ -7,6 +7,10 @@ public sealed class SensorPayload
     public string CpuTempSource { get; set; } = "";
     public double? BoardTempC { get; set; }
     public string BoardTempSource { get; set; } = "";
+    /// <summary>Горячая точка GPU из LHM (NVML этого датчика не отдаёт); null — датчик не поддерживается.</summary>
+    public double? GpuHotspotC { get; set; }
+    /// <summary>Автоопределённые компоненты: CPU, плата, SuperIO, GPU, накопители.</summary>
+    public List<string> HardwareInventory { get; set; } = new();
     public List<HelperDiskTemp> Disks { get; set; } = new();
     public bool FpsAvailable { get; set; }
     public double? Fps { get; set; }

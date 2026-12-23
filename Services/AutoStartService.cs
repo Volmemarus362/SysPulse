@@ -196,8 +196,20 @@ public static class AutoStartService
             if (IsEnabled()) Disable(out _);
             return IsEnabled();
         }
-        if (IsEnabled()) return true;
-        Enable(out _);
+        string expected = "\"" + (Environment.ProcessPath ?? "") + "\" " + AutostartArgument;
+        bool healthy = IsEnabled() && (ActiveMethod != "registry" || RegistryHasExpected(expected));
+        if (!healthy) Enable(out _);
+        if (IsEnabled())
+        {
+            // Если пользователь ранее отключал автозапуск в Диспетчере задач, Windows хранит
+            // отметку Disabled в StartupApproved. Явное включение в SysPulse снимает её.
+            try
+            {
+                using var approved = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", writable: true);
+                if (approved?.GetValue(ValueName) is byte[] b && b.Length > 0 && (b[0] == 2 || b[0] == 6)) approved.DeleteValue(ValueName, false);
+            }
+            catch { }
+        }
         return IsEnabled();
     }
 

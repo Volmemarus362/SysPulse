@@ -25,6 +25,9 @@ public partial class App : Application
     private AppSettings _settings = new();
     private bool _exiting;
     private bool _helperAutoStarted;
+    private WirelessBatteryService? _hidBatteries;
+    private DispatcherTimer? _hidTimer;
+    private IReadOnlyList<WirelessBatteryInfo> _hidSnapshot = Array.Empty<WirelessBatteryInfo>();
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -77,6 +80,12 @@ public partial class App : Application
             _monitor.Start();
             if (_settings.FanApplyOnStart && _settings.FanMode != "auto")
                 _monitor.SetGpuFanPolicy(_settings.FanMode, _settings.FanManualPercent, _settings.FanMaxTempC, _settings.FanHysteresisC);
+            _hidBatteries = new WirelessBatteryService();
+            _hidBatteries.Updated += OnHidBatteriesUpdated;
+            _hidTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            _hidTimer.Tick += async (_, _) => await RefreshHidBatteriesAsync();
+            _hidTimer.Start();
+            _ = RefreshHidBatteriesAsync();
         }
         catch
         {
@@ -85,6 +94,8 @@ public partial class App : Application
 
         _main = new MainWindow(_monitor, _settings, _store);
         _tray = new TrayService();
+        // Самопочинка: пропавший или ведущий на старую копию ярлык пересоздаётся при запуске.
+        try { ShortcutService.EnsureDesktopShortcut(out _, out _); } catch { }
 
         _main.SettingsRequested += ShowSettings;
         _main.ToggleClickThroughRequested += ToggleClickThrough;
@@ -143,8 +154,30 @@ public partial class App : Application
         thread.Start();
     }
 
+    private async Task RefreshHidBatteriesAsync()
+    {
+        try { if (_hidBatteries != null) await _hidBatteries.RefreshAsync(); }
+        catch { /* беспроводная мышь спит или отсутствует — это не ошибка приложения */ }
+    }
+
+    private void OnHidBatteriesUpdated(IReadOnlyList<WirelessBatteryInfo> devices)
+    {
+        try
+        {
+            _hidSnapshot = devices;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_monitor?.Latest is { } latest) latest.WirelessBatteries = devices;
+                _main?.NotifyWirelessBatteries();
+                _controlCenter?.OnSnapshot(_monitor?.Latest ?? new SensorSnapshot { WirelessBatteries = devices });
+            }));
+        }
+        catch { }
+    }
+
     private void OnMonitorUpdated(SensorSnapshot s)
     {
+        s.WirelessBatteries = _hidSnapshot;
         try
         {
             if (_journal != null && (s.Time - _lastJournalAt).TotalMilliseconds >= 950)
@@ -155,7 +188,7 @@ public partial class App : Application
             if (_sessions != null)
             {
                 _sessions.AddSnapshot(s);
-                if (s.FpsOk) _sessions.AddFpsSnapshot(s.Time, s.Fps, s.FpsLabel);
+                if (s.FpsOk && Services.FpsTracker.IsGameActivity(s.FpsLabel)) _sessions.AddFpsSnapshot(s.Time, s.Fps, s.FpsLabel);
                 if (s.GpuOk && (s.GpuThrottleThermal || s.GpuThrottlePower || s.GpuThrottleReliability))
                     _sessions.RecordThrottle(s.Time, s.GpuThrottleText);
             }
@@ -172,44 +205,38 @@ public partial class App : Application
         catch { }
     }
 
-    private void ShowControlCenter()
+    private void ShowControlCenter() => ShowControlCenter(0);
+
+    private void ShowControlCenter(int tab)
     {
         if (_exiting || _monitor == null) return;
         if (_controlCenter == null || _journal == null || _sessions == null)
         {
             _journal ??= new HistoryJournal(TimeSpan.FromMinutes(Math.Clamp(_settings.HistoryMinutes, 1, 720)), TimeSpan.FromSeconds(1));
             _sessions ??= new SessionAnalyzer(20, TimeSpan.FromSeconds(3), _store.DirectoryPath, Math.Max(0.25, _settings.PollIntervalMs / 1000.0));
-            _controlCenter = new ControlCenterWindow(_monitor, _journal, _sessions, _settings, ApplySettings, ShowSettings);
-            _controlCenter.Closed += (_, _) => _controlCenter = null;
+            _controlCenter = new ControlCenterWindow(_monitor, _journal, _sessions, _settings, ApplySettings, ShowSettings, () => _ = ToggleHelperAsync());
+            _settingsWindow = _controlCenter.SettingsView;
+            _controlCenter.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_settingsWindow, _controlCenter?.SettingsView)) _settingsWindow = null;
+                _controlCenter = null;
+            };
             _controlCenter.Show();
+            _controlCenter.ShowTab(tab);
         }
         else
         {
             if (_controlCenter.WindowState == WindowState.Minimized) _controlCenter.WindowState = WindowState.Normal;
             _controlCenter.Activate();
             _controlCenter.Focus();
+            _controlCenter.ShowTab(tab);
         }
     }
 
     private void ShowSettings()
     {
         if (_exiting) return;
-        if (_settingsWindow == null)
-        {
-            _settingsWindow = new SettingsWindow(_settings, ApplySettings,
-                () => _ = ToggleHelperAsync(), _monitor?.Hardware.Disks);
-            _settingsWindow.Topmost = _settings.Topmost;
-            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
-            _settingsWindow.Show();
-            UpdateHelperUi();
-        }
-        else
-        {
-            if (_settingsWindow.WindowState == WindowState.Minimized) _settingsWindow.WindowState = WindowState.Normal;
-            _settingsWindow.Topmost = _settings.Topmost;
-            _settingsWindow.Activate();
-            _settingsWindow.Focus();
-        }
+        ShowControlCenter(7);
     }
 
     private void ApplySettings()
@@ -364,6 +391,8 @@ public partial class App : Application
         try { _controlCenter?.Close(); } catch { }
         try { _main?.Close(); } catch { }
         try { _tray?.Dispose(); } catch { }
+        try { _hidTimer?.Stop(); } catch { }
+        try { _hidBatteries?.Dispose(); } catch { }
         try { _monitor?.Dispose(); } catch { }
         try { _openEvent?.Dispose(); } catch { }
         try { _mutex?.ReleaseMutex(); } catch { }

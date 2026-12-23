@@ -74,12 +74,12 @@ internal sealed class StudioCardTheme : WidgetTheme
         var plan = new Plan();
         // Флаги карточек: для каждой группы младшие биты — основные показатели, старшие — дополнительные.
         bool gMain = On(cfg, MetricKind.GpuLoad) || On(cfg, MetricKind.GpuTemp);
-        bool gExtra = On(cfg, MetricKind.GpuMemory) || On(cfg, MetricKind.GpuPower);
+        bool gExtra = On(cfg, MetricKind.GpuMemory) || On(cfg, MetricKind.GpuPower) || On(cfg, MetricKind.GpuHotspot);
         if (gMain || gExtra)
         {
-            int bits = Bits((MetricKind.GpuLoad, 1), (MetricKind.GpuTemp, 2), (MetricKind.GpuMemory, 4), (MetricKind.GpuPower, 8));
+            int bits = Bits((MetricKind.GpuLoad, 1), (MetricKind.GpuTemp, 2), (MetricKind.GpuMemory, 4), (MetricKind.GpuPower, 8), (MetricKind.GpuHotspot, 16));
             double h = 90 + (gMain && gExtra ? 20 : 0) + (gMain ? 0 : 4);
-            plan.Groups.Add(new Group(StudioCardKind.Gpu, h, PriorityFor(MetricKind.GpuLoad, MetricKind.GpuTemp, MetricKind.GpuMemory, MetricKind.GpuPower), bits));
+            plan.Groups.Add(new Group(StudioCardKind.Gpu, h, PriorityFor(MetricKind.GpuLoad, MetricKind.GpuTemp, MetricKind.GpuHotspot, MetricKind.GpuMemory, MetricKind.GpuPower), bits));
         }
         bool cMain = On(cfg, MetricKind.CpuLoad) || On(cfg, MetricKind.CpuTemp);
         bool cCores = On(cfg, MetricKind.CpuCores);
@@ -224,7 +224,7 @@ internal sealed class StudioCardTheme : WidgetTheme
     // ---------- GPU ----------
     private void DrawGpu(Painter p, Rect card, SensorSnapshot s, AppSettings cfg, int bits)
     {
-        bool gLoad = (bits & 1) != 0, gTemp = (bits & 2) != 0, gMem = (bits & 4) != 0, gPow = (bits & 8) != 0;
+        bool gLoad = (bits & 1) != 0, gTemp = (bits & 2) != 0, gMem = (bits & 4) != 0, gPow = (bits & 8) != 0, gHot = (bits & 16) != 0;
         bool main = gLoad || gTemp;
         double pad = _k.Horizon ? 13 : 14, topPad = Math.Clamp(card.Height * 0.11, 6, 11);
         var accent = Painter.Col(45, 212, 191);
@@ -234,10 +234,10 @@ internal sealed class StudioCardTheme : WidgetTheme
         BadgeLabel(p, card, s, cfg, pad, accent, "GPU", s.GpuTitle);
         if (!main)
         {
-            DrawExtras(p, x, card.Y + topPad + 30, card.Width - 2 * pad, bottom - card.Y - topPad - 30, s, gMem, gPow, gMem && gPow ? 0 : 1);
+            DrawExtras(p, x, card.Y + topPad + 30, card.Width - 2 * pad, bottom - card.Y - topPad - 30, s, gMem, gPow, gHot, (gMem ? 1 : 0) + (gPow ? 1 : 0) + (gHot ? 1 : 0) >= 2 ? 1 : 0);
             return;
         }
-        double extrasH = (gMem || gPow) ? 20 : 0;
+        double extrasH = (gMem || gPow || gHot) ? 20 : 0;
         double mainBottom = bottom - (extrasH > 0 ? extrasH + 5 : 0);
         double avail = Math.Max(8, mainBottom - cy);
         double bigSize = Math.Clamp(avail * 0.66, 18, 29);
@@ -275,48 +275,63 @@ internal sealed class StudioCardTheme : WidgetTheme
             }
         }
         if (extrasH > 0)
-            DrawExtras(p, x, bottom - extrasH + 1, card.Width - 2 * pad, extrasH, s, gMem, gPow, 0);
+            DrawExtras(p, x, bottom - extrasH + 1, card.Width - 2 * pad, extrasH, s, gMem, gPow, gHot, 0);
     }
 
-    private void DrawExtras(Painter p, double x, double y, double w, double h, SensorSnapshot s, bool gMem, bool gPow, int mode)
+    private void DrawExtras(Painter p, double x, double y, double w, double h, SensorSnapshot s, bool gMem, bool gPow, bool gHot, int mode)
     {
-        if (!gMem && !gPow) return;
-        double gap = 8;
-        // Режим 0 — две небольшие капсулы внизу карточки, 1 — крупные значения, если основной пары нет.
+        if (!gMem && !gPow && !gHot) return;
+        double gap = 7;
+        bool hotOk = s.GpuHotspotC.HasValue;
+        Color hotColor = hotOk ? Painter.TempColor(s.GpuHotspotC!.Value) : _k.Dim;
         if (mode == 1)
         {
-            double cw = (w - gap) / 2;
-            if (gMem) DrawInfo(p, x, y, gMem && gPow ? cw : w, h, Loc.T("Видеопамять"), s.GpuMemTotalMb > 0 ? $"{Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0")} / {Fmt.N(s.GpuMemTotalMb / 1024.0, "0.0")} {GbUnit}" : "—", _k.Text, 0.45);
-            if (gPow) DrawInfo(p, x + (gMem ? cw + gap : 0), y, gMem ? cw : w, h, Loc.T("Питание ГП"), s.GpuPowerW > 0 ? $"{Fmt.N(s.GpuPowerW)} {WUnit}" : "—", _k.Text, 0.45);
+            int n = (gMem ? 1 : 0) + (gPow ? 1 : 0) + (gHot ? 1 : 0);
+            double cw = (w - gap * (n - 1)) / Math.Max(1, n);
+            int col = 0;
+            if (gMem) { DrawInfo(p, x + col++ * (cw + gap), y, cw, h, Loc.T("Видеопамять"), s.GpuMemTotalMb > 0 ? $"{Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0")} / {Fmt.N(s.GpuMemTotalMb / 1024.0, "0.0")} {GbUnit}" : "—", _k.Text, 0.45); }
+            if (gHot) { DrawInfo(p, x + col++ * (cw + gap), y, cw, h, Loc.T("Температура GPU Hotspot"), hotOk ? TempText(s.GpuHotspotC!.Value) : "—", hotOk ? hotColor : _k.Dim, 0.45); }
+            if (gPow) { DrawInfo(p, x + col * (cw + gap), y, cw, h, Loc.T("Питание ГП"), s.GpuPowerW > 0 ? $"{Fmt.N(s.GpuPowerW)} {WUnit}" : "—", _k.Text, 0.45); }
             return;
         }
+        int extraCount = (gMem ? 1 : 0) + (gPow ? 1 : 0) + (gHot ? 1 : 0);
+        // Видеопамяти нужна чуть большая капсула, остальные делят оставшееся место поровну.
+        double memW = gMem ? (extraCount == 1 ? Math.Min(w, 178) : extraCount == 2 ? Math.Min(w, 142) : Math.Min(118, w * 0.39)) : 0;
+        int others = extraCount - (gMem ? 1 : 0);
+        double restW = w - (gMem ? memW + (others > 0 ? gap : 0) : 0);
+        double smallW = others > 0 ? (restW - gap * (others - 1)) / others : 0;
         double xPos = x;
         if (gMem)
         {
             string text = s.GpuMemTotalMb > 0 ? $"{Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0")} / {Fmt.N(s.GpuMemTotalMb / 1024.0, "0.0")} {GbUnit}" : "—";
-            double pillW = Math.Min(w, 178);
-            p.RoundRect(Painter.Br(StudioDraw.A(_k.Text, (byte)(_k.Light ? 15 : 22))), Painter.Br(StudioDraw.A(accent_teal, (byte)(_k.Light ? 70 : 70))), 0.9, x, y, pillW, h, 6);
-            p.DrawText("VRAM", x + 7, y + (h - 8.1 * 1.3) / 2, 7.6, Painter.Br(_k.Light ? Painter.Mix(accent_teal, Colors.Black, 0.3) : Painter.Mix(accent_teal, Colors.White, 0.3)), FontWeights.Bold, "Segoe UI");
-            p.DrawTextRight(text, x + pillW - 7, y + (h - 8.5 * 1.3) / 2, 8.5, Painter.Br(s.GpuMemTotalMb > 0 ? _k.Text : _k.Dim), FontWeights.SemiBold, "Bahnschrift", pillW - 48);
-            xPos += pillW + gap;
+            p.RoundRect(Painter.Br(StudioDraw.A(_k.Text, (byte)(_k.Light ? 15 : 22))), Painter.Br(StudioDraw.A(accent_teal, (byte)(_k.Light ? 70 : 70))), 0.9, xPos, y, memW, h, 6);
+            p.DrawText("VRAM", xPos + 7, y + (h - 8.1 * 1.3) / 2, 7.6, Painter.Br(_k.Light ? Painter.Mix(accent_teal, Colors.Black, 0.3) : Painter.Mix(accent_teal, Colors.White, 0.3)), FontWeights.Bold, "Segoe UI");
+            p.DrawTextRight(text, xPos + memW - 7, y + (h - 8.5 * 1.3) / 2, 8.5, Painter.Br(s.GpuMemTotalMb > 0 ? _k.Text : _k.Dim), FontWeights.SemiBold, "Bahnschrift", memW - 45);
+            xPos += memW + gap;
         }
-        if (gPow)
+        if (gHot && smallW > 20)
         {
-            double avail = x + w - xPos;
-            if (avail > 44)
-            {
-                p.RoundRect(Painter.Br(StudioDraw.A(_k.Text, (byte)(_k.Light ? 15 : 22))), Painter.Br(StudioDraw.A(_k.Warn, (byte)75)), 0.9, xPos, y, avail, h, 6);
-                p.DrawText(s.GpuPowerW > 0 ? $"{Fmt.N(s.GpuPowerW)} {WUnit}" : "—", xPos + 8, y + (h - 9.0 * 1.3) / 2, 9.0, Painter.Br(s.GpuPowerW > 0 ? _k.Text : _k.Dim), FontWeights.SemiBold, "Bahnschrift", avail - 16);
-            }
+            Color edge = hotOk ? hotColor : _k.Muted;
+            p.RoundRect(Painter.Br(StudioDraw.A(_k.Text, (byte)(_k.Light ? 15 : 22))), Painter.Br(StudioDraw.A(edge, (byte)82)), 0.9, xPos, y, smallW, h, 6);
+            p.DrawText("HOT", xPos + 6, y + (h - 7.6 * 1.3) / 2, 7.3, Painter.Br(_k.Light ? Painter.Mix(edge, Colors.Black, 0.25) : Painter.Mix(edge, Colors.White, 0.25)), FontWeights.Bold, "Segoe UI");
+            string val = hotOk ? Fmt.N(s.GpuHotspotC!.Value) + "°" : "—";
+            p.DrawTextRight(val, xPos + smallW - 6, y + (h - 9.2 * 1.3) / 2, 9.2, Painter.Br(hotOk ? hotColor : _k.Dim), FontWeights.Bold, "Bahnschrift", smallW - 32);
+            xPos += smallW + gap;
+        }
+        if (gPow && smallW > 20)
+        {
+            double avail = Math.Min(smallW, x + w - xPos);
+            p.RoundRect(Painter.Br(StudioDraw.A(_k.Text, (byte)(_k.Light ? 15 : 22))), Painter.Br(StudioDraw.A(_k.Warn, (byte)75)), 0.9, xPos, y, avail, h, 6);
+            string val = s.GpuPowerW > 0 ? $"{Fmt.N(s.GpuPowerW)} {WUnit}" : "—";
+            p.DrawTextCenteredIn(val, xPos + avail / 2, y + h / 2, 9.2, Painter.Br(s.GpuPowerW > 0 ? _k.Text : _k.Dim), FontWeights.SemiBold, "Bahnschrift", avail - 10);
         }
     }
-    private static readonly Color accent_teal = Painter.Col(45, 212, 191);
-    private static readonly Color accent_gpuBlue = Painter.Col(56, 189, 248);
-    private static readonly Color accent_violet = Painter.Col(167, 139, 250);
-    private static readonly Color accent_pink = Painter.Col(244, 114, 182);
-    private static readonly Color accent_amber = Painter.Col(251, 191, 36);
-    private static readonly Color accent_green = Painter.Col(52, 211, 153);
-    private static readonly Color accent_indigo = Painter.Col(129, 140, 248);
+    private Color accent_teal => _k.Tone(0);
+    private Color accent_gpuBlue => _k.Tone(1);
+    private Color accent_violet => _k.Tone(2);
+    private Color accent_green => _k.Tone(3);
+    private Color accent_indigo => _k.Tone(4);
+    private Color accent_pink => _k.Tone(5);
 
     private void DrawInfo(Painter p, double x, double y, double w, double h, string label, string value, Color valueColor, double valueFraction = 0.5)
     {

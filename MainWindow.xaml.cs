@@ -93,6 +93,12 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Заряд HID-периферии обновляется реже датчиков; перерисовываем виджет без ожидания нового опроса.</summary>
+    public void NotifyWirelessBatteries()
+    {
+        if (_monitor.Latest != null) View.UpdateData(_monitor.Latest, _settings, _theme);
+    }
+
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         _hwnd = new WindowInteropHelper(this).Handle;

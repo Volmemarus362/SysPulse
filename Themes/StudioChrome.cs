@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
+using SysPulse.Services;
 using Color = System.Windows.Media.Color;
 using Brush = System.Windows.Media.Brush;
 using Pen = System.Windows.Media.Pen;
@@ -18,6 +19,52 @@ internal sealed class StudioLook
     public FontWeight NumWeight = FontWeights.SemiBold;
     public Color BgTop, BgBottom, Border, Card, CardBorder, Accent, Accent2, Text, Muted, Dim, Good, Warn, Bad, GlowA, GlowB;
     public double Radius = 18, CardRadius = 15;
+    public bool NoGlow, Tinted;
+
+    /// <summary>Семантический акцент окна показателя. Тёмные дизайны меняют не только
+    /// рамку приложения, но и палитру самих карточек: серебро Obsidian, неон Neon,
+    /// лёд Midnight, янтарь Ember. Slot: 0 GPU, 1 CPU, 2 RAM, 3 FPS, 4 SSD, 5 MB/доп.</summary>
+    public Color Tone(int slot)
+    {
+        switch (Id.ToLowerInvariant())
+        {
+            case "obsidian":
+            case "horizon-obsidian":
+            {
+                Color[] steel = { Col(226,232,240), Col(148,163,184), Col(203,213,225), Col(186,200,216), Col(125,211,252), Col(148,163,184) };
+                return steel[Math.Clamp(slot, 0, steel.Length - 1)];
+            }
+            case "neon":
+            case "horizon-neon":
+            {
+                Color[] neon = { Col(255,79,216), Col(34,211,238), Col(192,132,252), Col(74,222,128), Col(129,140,248), Col(244,114,182) };
+                return neon[Math.Clamp(slot, 0, neon.Length - 1)];
+            }
+            case "midnight":
+            case "horizon-midnight":
+            {
+                Color[] ice = { Col(34,211,238), Col(96,165,250), Col(129,140,248), Col(56,189,248), Col(125,211,252), Col(103,232,249) };
+                return ice[Math.Clamp(slot, 0, ice.Length - 1)];
+            }
+            case "ember":
+            case "horizon-ember":
+            {
+                Color[] fire = { Col(251,146,60), Col(245,158,11), Col(251,113,133), Col(253,224,71), Col(244,114,182), Col(251,191,36) };
+                return fire[Math.Clamp(slot, 0, fire.Length - 1)];
+            }
+            case "paper":
+                return slot == 0 ? Accent : slot == 1 ? Accent2 : Painter.Mix(Accent, Accent2, slot / 10.0);
+            case "horizon":
+                return slot switch { 0 => Accent, 1 => Accent2, 2 => GlowB, 3 => Good, 4 => Accent2, _ => Warn };
+            default:
+            {
+                Color[] g = { Col(45,212,191), Col(56,189,248), Col(167,139,250), Col(52,211,153), Col(129,140,248), Col(244,114,182) };
+                return g[Math.Clamp(slot, 0, g.Length - 1)];
+            }
+        }
+    }
+
+    private static Color Col(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
 
     public static StudioLook From(ThemeSpec s) => new()
     {
@@ -26,7 +73,8 @@ internal sealed class StudioLook
         BgTop = s.BgTop, BgBottom = s.BgBottom, Border = s.Border, Card = s.Card, CardBorder = s.CardBorder,
         Accent = s.Accent, Accent2 = s.Accent2, Text = s.Text, Muted = s.Muted, Dim = s.Dim,
         Good = s.Good, Warn = s.Warn, Bad = s.Bad, GlowA = s.Accent, GlowB = s.Accent2,
-        Radius = s.Radius, CardRadius = s.CardRadius,
+        Radius = s.Radius, CardRadius = s.CardRadius, NoGlow = !s.Glow && !s.Shadow,
+        Tinted = s.Id is "obsidian" or "neon" or "midnight" or "ember" or "graphite",
     };
 
     public static StudioLook From(HorizonPalette p) => new()
@@ -38,6 +86,8 @@ internal sealed class StudioLook
         Accent = p.Teal, Accent2 = p.Sky, Text = p.Ink, Muted = p.Muted, Dim = p.Dim,
         Good = p.Teal, Warn = p.Amber, Bad = p.Pink, GlowA = p.Teal, GlowB = p.Violet,
         Radius = 18, CardRadius = 16,
+        NoGlow = p.Id == "horizon-obsidian",
+        Tinted = p.Id is "horizon-obsidian" or "horizon-neon" or "horizon-midnight" or "horizon-ember" or "horizon-graphite",
     };
 }
 
@@ -63,8 +113,11 @@ internal static class StudioDraw
         p.SetClipRounded(0, 0, w, h, k.Radius);
 
         // Мягкие цветные источники света: дают глубину, но не отвлекают от цифр.
-        Glow(p, w * 0.86, h * 0.02, Math.Max(120, Math.Min(w * 0.58, 360)), Math.Max(90, Math.Min(h * 0.45, 240)), k.GlowA, k.Light ? (byte)18 : (byte)43);
-        Glow(p, w * 0.08, h * 0.82, Math.Max(130, Math.Min(w * 0.62, 390)), Math.Max(100, Math.Min(h * 0.55, 270)), k.GlowB, k.Light ? (byte)13 : (byte)30);
+        if (!k.NoGlow)
+        {
+            Glow(p, w * 0.86, h * 0.02, Math.Max(120, Math.Min(w * 0.58, 360)), Math.Max(90, Math.Min(h * 0.45, 240)), k.GlowA, k.Light ? (byte)18 : (byte)43);
+            Glow(p, w * 0.08, h * 0.82, Math.Max(130, Math.Min(w * 0.62, 390)), Math.Max(100, Math.Min(h * 0.55, 270)), k.GlowB, k.Light ? (byte)13 : (byte)30);
+        }
         if (!k.Light)
         {
             Glow(p, w * 0.48, h * 1.04, Math.Max(100, w * 0.45), Math.Max(60, h * 0.30), k.Accent, (byte)13);
@@ -173,6 +226,8 @@ internal static class StudioDraw
         // а в компактной полоске исчезает первым при сужении ниже естественной ширины.
         bool showBrand = compact ? w >= 620 : w >= 280;
         double brandRight = 0;
+        var batteries = compact || !cfg.ShowHidBattery ? new List<WirelessBatteryInfo>() : s.WirelessBatteries.Where(b => b.ReportsLevel).Take(3).ToList();
+        bool reserveBattery = batteries.Count > 1 || (batteries.Count == 1 && w < 520);
         if (showBrand)
         {
             var lg = new LinearGradientBrush(k.Accent, k.Accent2, 45);
@@ -201,6 +256,11 @@ internal static class StudioDraw
                 double subW = p.DrawText(Loc.T("Клик-сквозь · Ctrl+Alt+L"), tx + 0.5, titleY + 15.6, 6.75, Painter.Br(A(k.Muted, 225)), FontWeights.SemiBold, "Segoe UI", Math.Max(20, bx - 46 - tx));
                 brandRight = tx + Math.Max(titleW, subW);
             }
+            else if (reserveBattery)
+            {
+                // На узкой карточке справа от названия остаются только названия и показатели заряда.
+                brandRight = tx + titleW;
+            }
             else if (!small)
             {
                 // На узкой вертикальной карточке оставляем самую полезную подсказку — горячую клавишу.
@@ -216,10 +276,19 @@ internal static class StudioDraw
                 brandRight = tx + Math.Max(titleW, sw);
             }
         }
-        // Время — контрастный чип с акцентом. Его можно отключить в настройках;
-        // при нехватке места он уступает показателям первым.
-        double clockW = 60, clockX = bx - 9 - clockW;
-        if (cfg.ShowClock && !compact && clockX > brandRight + 8)
+        // Правый блок до кнопок управления. Сначала резервируем место под заряд HID,
+        // затем под часы; если оба чипа не помещаются, часы уступают батарее.
+        // Это исключает наложение на название даже на минимальной ширине окна.
+        double rightLimit = bx - 9;
+        double clockW = 60;
+        double batteryWidth = batteries.Count <= 1 ? 56 : batteries.Count * 40 + (batteries.Count - 1) * 2;
+        bool hasBatteries = !compact && batteries.Count > 0;
+        bool batteriesFit = hasBatteries && rightLimit - batteryWidth >= brandRight + (batteries.Count > 1 ? 4 : 5);
+        bool clockAllowed = cfg.ShowClock && !compact && (batteries.Count <= 1 || w >= 700);
+        double clockX = rightLimit - clockW;
+        double clockStart = batteriesFit ? clockX - 7 - batteryWidth : clockX;
+        bool clockShown = clockAllowed && clockStart > brandRight + 8;
+        if (clockShown)
         {
             string clock = s.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
             double cy = top + bs / 2;
@@ -227,7 +296,71 @@ internal static class StudioDraw
                 Painter.Br(A(k.Accent, (byte)(k.Light ? 135 : 125))), 1, clockX, cy - 10.5, clockW, 21, 6.5);
             p.DrawTextCentered(clock, clockX + clockW / 2, cy - 7.2, 10.2, Painter.Br(k.Text), FontWeights.Bold, "Bahnschrift");
         }
+        if (!compact && batteries.Count > 0)
+        {
+            // У каждого устройства свой значок (мышь / клавиатура / наушники) и свой процент.
+            double hw = 56, hh = 21, cy = top + bs / 2;
+            double badgeRight = clockShown ? clockX - 7 : rightLimit;
+            if (batteries.Count > 1)
+            {
+                // Несколько устройств — плотная группа «иконка + %» без громоздких отдельных плашек.
+                foreach (var device in batteries.AsEnumerable().Reverse())
+                {
+                    double gx = badgeRight - 40;
+                    if (gx < brandRight + 4) break;
+                    var pct = device.Percent ?? 0;
+                    Color tone = pct <= 15 ? Color.FromRgb(248, 113, 113) : pct <= 30 ? Color.FromRgb(251, 191, 36) : k.Tone(4);
+                    if (k.Light) tone = Painter.Mix(tone, Colors.Black, 0.28);
+                    DrawDeviceIcon(p, device.DeviceKind, tone, gx + 6.5, cy);
+                    p.DrawText(pct + "%", gx + 16, cy - 5.6, 9.4, Painter.Br(k.Text), FontWeights.Bold, k.Num);
+                    badgeRight = gx - 2;
+                }
+                return new StudioHeader(toggle, hide, top, bs, pad, bottom, top + bs + (compact ? 0 : (small ? 7 : 10)), brandRight);
+            }
+            foreach (var device in batteries)
+            {
+                double cx = badgeRight - hw;
+                if (cx < brandRight + 5) break;
+                if (cx < 4) cx = 4;
+                var pct = device.Percent ?? 0;
+                Color bc = pct <= 15 ? Color.FromRgb(248, 113, 113) : pct <= 30 ? Color.FromRgb(251, 191, 36) : k.Tone(4);
+                if (k.Light) bc = Painter.Mix(bc, Colors.Black, 0.28);
+                p.RoundRect(Gradient(A(bc, (byte)(k.Light ? 34 : 42)), A(k.BgTop, (byte)(k.Light ? 18 : 58)), 25),
+                    Painter.Br(A(bc, (byte)(k.Light ? 150 : 165))), 1, cx, cy - hh / 2, hw, hh, 6.5);
+                DrawDeviceIcon(p, device.DeviceKind, bc, cx + 14.5, cy);
+                p.DrawText(pct + "%", cx + 24, cy - 5.4, batteries.Count == 1 ? 9.6 : 9.0, Painter.Br(k.Text), FontWeights.Bold, k.Num);
+                badgeRight = cx - 4;
+            }
+        }
         return new StudioHeader(toggle, hide, top, bs, pad, bottom, top + bs + (compact ? 0 : (small ? 7 : 10)), brandRight);
+    }
+
+    private static void DrawDeviceIcon(Painter p, string kind, Color c, double cx, double cy)
+    {
+        var pen = Painter.Stroke(Painter.Br(c), 1.25);
+        if (kind == "keyboard")
+        {
+            p.Dc.DrawRoundedRectangle(null, pen, new Rect(cx - 8, cy - 5, 16, 10), 2, 2);
+            for (int row = 0; row < 2; row++)
+                for (int i = 0; i < 4; i++)
+                    p.RoundRect(Painter.Br(c), null, 0.7, cx - 5.5 + i * 3.1, cy - 3 + row * 3.1, 1.8, 1.6, 0.5);
+            return;
+        }
+        if (kind == "headphones")
+        {
+            var g = new StreamGeometry();
+            using (var ctx = g.Open())
+            {
+                ctx.BeginFigure(new Point(cx - 6.5, cy + 5), false, false);
+                ctx.BezierTo(new Point(cx - 6.5, cy - 9), new Point(cx + 6.5, cy - 9), new Point(cx + 6.5, cy + 5), true, true);
+            }
+            g.Freeze(); p.Dc.DrawGeometry(null, pen, g);
+            p.RoundRect(Painter.Br(c), null, 1.5, cx - 8.5, cy + 0.5, 3.5, 6, 1.5);
+            p.RoundRect(Painter.Br(c), null, 1.5, cx + 5, cy + 0.5, 3.5, 6, 1.5);
+            return;
+        }
+        p.Dc.DrawRoundedRectangle(null, pen, new Rect(cx - 4, cy - 6.5, 8, 13), 4, 4);
+        p.Dc.DrawLine(Painter.Stroke(Painter.Br(c), 1), new Point(cx, cy - 4.5), new Point(cx, cy - 1.8));
     }
 
     public static void Dots(Painter p, double cx, double cy, double w, Color accent, Color accent2)
