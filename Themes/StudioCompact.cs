@@ -58,7 +58,7 @@ internal static class StudioCompact
 
     private static double TextW(Painter p, string text, double size, FontWeight w, string fam) => p.MakeText(text, size, Painter.Br(Colors.White), w, fam).Width;
 
-    private static Layout MeasureLayout(Painter p, StudioLook k, double w, double h, StudioHeader hd, SensorSnapshot s, Metrics m, double scale)
+    private static Layout MeasureLayout(Painter p, StudioLook k, double w, double h, StudioHeader hd, SensorSnapshot s, Metrics m, double scale, bool clockEnabled)
     {
         double tile = Math.Clamp(h * 0.485, 20.5, 28.5) * scale;
         double valFont = Math.Clamp(h * 0.30, 12.8, 17.2) * scale;
@@ -83,10 +83,10 @@ internal static class StudioCompact
         double total = fpsW + gpuW + cpuW + gap * Math.Max(0, count - 1);
         bool brand = hd.BrandRight > 0;
         double rightLimit = hd.Toggle.X - 8;
-        double clockW = 47, clockGap = 9;
+        double clockW = 55, clockGap = 7;
         double areaLeft = brand ? hd.BrandRight + 15 : hd.Pad;
         double availWithClock = rightLimit - areaLeft - clockW - clockGap;
-        bool showClock = availWithClock >= total;
+        bool showClock = clockEnabled && availWithClock >= total;
         double areaRight = showClock ? rightLimit - clockW - clockGap : rightLimit;
         double areaW = Math.Max(1, areaRight - areaLeft);
         double start = brand ? areaLeft + 1 : areaLeft + Math.Max(0, (areaW - total) / 2);
@@ -109,7 +109,7 @@ internal static class StudioCompact
         Layout? lay = null;
         foreach (double scale in new[] { 1.0, 0.95, 0.90, 0.86 })
         {
-            var cand = MeasureLayout(p, k, w, h, hd, s, m, scale);
+            var cand = MeasureLayout(p, k, w, h, hd, s, m, scale, cfg.ShowClock);
             lay = cand;
             double area = cand.ContentRight - (cand.Brand ? hd.BrandRight + 15 : hd.Pad) - (cand.ShowClock ? cand.ClockW + 9 : 0);
             if (cand.Total <= area + 0.5) break;
@@ -145,9 +145,9 @@ internal static class StudioCompact
         }
         if (lay.ShowClock)
         {
-            double chipH = Math.Clamp(h * 0.31, 16, 19.5);
-            p.RoundRect(Painter.Br(StudioDraw.A(k.Text, (byte)(k.Light ? 13 : 15))), Painter.Br(StudioDraw.A(k.Border, (byte)(k.Light ? 90 : 78))), 0.8, lay.ClockX, cy - chipH / 2, lay.ClockW, chipH, chipH * 0.32);
-            p.DrawTextCenteredIn(s.Time.ToString("HH:mm:ss"), lay.ClockX + lay.ClockW / 2, cy - 0.1, Math.Clamp(h * 0.155, 8.0, 9.0), Painter.Br(k.Muted), FontWeights.SemiBold, "Bahnschrift", lay.ClockW - 4);
+            double chipH = Math.Clamp(h * 0.34, 18, 21);
+            p.RoundRect(StudioDraw.Gradient(StudioDraw.A(k.Accent2, (byte)(k.Light ? 24 : 30)), StudioDraw.A(k.Accent, (byte)(k.Light ? 18 : 24)), 25), Painter.Br(StudioDraw.A(k.Accent, (byte)(k.Light ? 135 : 125))), 1, lay.ClockX, cy - chipH / 2, lay.ClockW, chipH, chipH * 0.32);
+            p.DrawTextCenteredIn(s.Time.ToString("HH:mm:ss"), lay.ClockX + lay.ClockW / 2, cy - 0.1, Math.Clamp(h * 0.165, 9.0, 10.0), Painter.Br(k.Text), FontWeights.Bold, "Bahnschrift", lay.ClockW - 4);
         }
     }
 

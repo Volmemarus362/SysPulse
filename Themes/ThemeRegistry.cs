@@ -68,6 +68,21 @@ public static class ThemeRegistry
             Radius = 20, CardRadius = 15, NumFont = "Bahnschrift",
             HeaderTitle = "SysPulse", HeaderSubtitle = "СИСТЕМНЫЙ МОНИТОР",
         }),
+        new StudioCardTheme(new ThemeSpec
+        {
+            Id = "midnight",
+            Name = "Midnight Pro",
+            Description = "Глубокий синий · платина и лёд",
+            Light = false, Glow = true,
+            BgTop = Painter.Col(10, 22, 40), BgBottom = Painter.Col(3, 8, 18), Border = Painter.Col(125, 211, 252, 70),
+            Card = Painter.Col(148, 197, 255, 16), CardBorder = Painter.Col(125, 211, 252, 42),
+            Chip = Painter.Col(148, 197, 255, 24),
+            Accent = Painter.Col(34, 211, 238), Accent2 = Painter.Col(96, 165, 250),
+            Text = Painter.Col(240, 249, 255), Muted = Painter.Col(148, 180, 205), Dim = Painter.Col(91, 122, 148),
+            Good = Painter.Col(52, 211, 153), Warn = Painter.Col(251, 191, 36), Bad = Painter.Col(248, 113, 113),
+            Radius = 20, CardRadius = 15, NumFont = "Bahnschrift",
+            HeaderTitle = "SysPulse", HeaderSubtitle = "MIDNIGHT · TELEMETRY SUITE",
+        }),
     };
 
     /// <summary>Дизайны горизонтального формата: аналоговые шкалы со стрелками.</summary>

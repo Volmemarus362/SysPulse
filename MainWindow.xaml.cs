@@ -15,8 +15,7 @@ public partial class MainWindow : Window
 {
     private const int HotkeySettings = 0x5A01;
     private const int HotkeyClickThrough = 0x5A02;
-    private const uint VkS = 0x53;
-    private const uint VkL = 0x4C;
+    private const int HotkeyToggleCompact = 0x5A03;
 
     private readonly MonitorService _monitor;
     private readonly AppSettings _settings;
@@ -100,9 +99,25 @@ public partial class MainWindow : Window
         _source = HwndSource.FromHwnd(_hwnd);
         _source?.AddHook(WndProc);
         ApplyExtendedStyles();
-        // Глобальные горячие клавиши. Если комбинация занята — просто не регистрируем, меню в трее остаётся.
-        Native.RegisterHotKey(_hwnd, HotkeySettings, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, VkS);
-        Native.RegisterHotKey(_hwnd, HotkeyClickThrough, Native.MOD_CONTROL | Native.MOD_ALT | Native.MOD_NOREPEAT, VkL);
+        RegisterConfiguredHotkeys();
+    }
+
+    /// <summary>Перерегистрирует глобальные сочетания из настроек. Занятую комбинацию пропускаем без падения.</summary>
+    private void RegisterConfiguredHotkeys()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        Native.UnregisterHotKey(_hwnd, HotkeySettings);
+        Native.UnregisterHotKey(_hwnd, HotkeyClickThrough);
+        Native.UnregisterHotKey(_hwnd, HotkeyToggleCompact);
+        if (!_settings.HotkeysEnabled) return;
+        void Add(int id, string text)
+        {
+            if (HotkeyBinding.TryParse(text, out var h))
+                Native.RegisterHotKey(_hwnd, id, h.Modifiers | Native.MOD_NOREPEAT, h.VirtualKey);
+        }
+        Add(HotkeySettings, _settings.HotkeySettings);
+        Add(HotkeyClickThrough, _settings.HotkeyClickThrough);
+        Add(HotkeyToggleCompact, _settings.HotkeyToggleCompact);
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -149,6 +164,7 @@ public partial class MainWindow : Window
         {
             Native.UnregisterHotKey(_hwnd, HotkeySettings);
             Native.UnregisterHotKey(_hwnd, HotkeyClickThrough);
+            Native.UnregisterHotKey(_hwnd, HotkeyToggleCompact);
         }
     }
 
@@ -164,6 +180,7 @@ public partial class MainWindow : Window
             int id = wParam.ToInt32();
             if (id == HotkeySettings) SettingsRequested?.Invoke();
             else if (id == HotkeyClickThrough) ToggleClickThroughRequested?.Invoke();
+            else if (id == HotkeyToggleCompact) ToggleCompactRequested?.Invoke();
             handled = true;
             return IntPtr.Zero;
         }
@@ -513,6 +530,7 @@ public partial class MainWindow : Window
     /// <summary>Применить изменившиеся настройки (тема, показатели, прозрачность, клик-сквозь).</summary>
     public void RefreshFromSettings()
     {
+        RegisterConfiguredHotkeys();
         if (_settings.HiddenToTongue)
         {
             // Пока окно спрятано, меняем только оформление язычка; позицию окна не трогаем.

@@ -17,7 +17,11 @@ public partial class App : Application
     private MonitorService? _monitor;
     private MainWindow? _main;
     private SettingsWindow? _settingsWindow;
+    private ControlCenterWindow? _controlCenter;
     private TrayService? _tray;
+    private HistoryJournal? _journal;
+    private SessionAnalyzer? _sessions;
+    private DateTime _lastJournalAt = DateTime.MinValue;
     private AppSettings _settings = new();
     private bool _exiting;
     private bool _helperAutoStarted;
@@ -65,8 +69,14 @@ public partial class App : Application
         {
             _monitor = new MonitorService();
             _monitor.SetInterval(_settings.PollIntervalMs);
+            _monitor.TopProcessCount = _settings.TopProcessCount;
             _monitor.Helper.StateChanged += OnHelperStateChanged;
+            _journal = new HistoryJournal(TimeSpan.FromMinutes(Math.Clamp(_settings.HistoryMinutes, 1, 720)), TimeSpan.FromSeconds(1));
+            _sessions = new SessionAnalyzer(20, TimeSpan.FromSeconds(3), _store.DirectoryPath, Math.Max(0.25, _settings.PollIntervalMs / 1000.0));
+            _monitor.Updated += OnMonitorUpdated;
             _monitor.Start();
+            if (_settings.FanApplyOnStart && _settings.FanMode != "auto")
+                _monitor.SetGpuFanPolicy(_settings.FanMode, _settings.FanManualPercent, _settings.FanMaxTempC, _settings.FanHysteresisC);
         }
         catch
         {
@@ -101,6 +111,7 @@ public partial class App : Application
         _tray.ToggleAutoStartRequested += ToggleAutoStart;
         _tray.ToggleHideToTongueRequested += ToggleHiddenToTongue;
         _tray.CreateShortcutRequested += CreateDesktopShortcutFromTray;
+        _tray.ControlCenterRequested += ShowControlCenter;
         _tray.ExitRequested += ExitApplication;
 
         _tray.Install(_settings, firstRun);
@@ -110,6 +121,8 @@ public partial class App : Application
         // Если такие показатели включены, один раз за запуск сами предлагаем UAC,
         // чтобы пользователю не приходилось вручную искать кнопку в настройках.
         TryAutoStartHelper();
+        if (e.Args.Any(a => string.Equals(a, "--control-center", StringComparison.OrdinalIgnoreCase)))
+            Dispatcher.BeginInvoke(new Action(ShowControlCenter));
     }
 
     private void StartOpenListener()
@@ -128,6 +141,54 @@ public partial class App : Application
         })
         { IsBackground = true, Name = "SysPulse.OpenListener" };
         thread.Start();
+    }
+
+    private void OnMonitorUpdated(SensorSnapshot s)
+    {
+        try
+        {
+            if (_journal != null && (s.Time - _lastJournalAt).TotalMilliseconds >= 950)
+            {
+                _lastJournalAt = s.Time;
+                _journal.Add(s);
+            }
+            if (_sessions != null)
+            {
+                _sessions.AddSnapshot(s);
+                if (s.FpsOk) _sessions.AddFpsSnapshot(s.Time, s.Fps, s.FpsLabel);
+                if (s.GpuOk && (s.GpuThrottleThermal || s.GpuThrottlePower || s.GpuThrottleReliability))
+                    _sessions.RecordThrottle(s.Time, s.GpuThrottleText);
+            }
+        }
+        catch { }
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _tray?.UpdateMetric(s, _settings);
+                _controlCenter?.OnSnapshot(s);
+            }));
+        }
+        catch { }
+    }
+
+    private void ShowControlCenter()
+    {
+        if (_exiting || _monitor == null) return;
+        if (_controlCenter == null || _journal == null || _sessions == null)
+        {
+            _journal ??= new HistoryJournal(TimeSpan.FromMinutes(Math.Clamp(_settings.HistoryMinutes, 1, 720)), TimeSpan.FromSeconds(1));
+            _sessions ??= new SessionAnalyzer(20, TimeSpan.FromSeconds(3), _store.DirectoryPath, Math.Max(0.25, _settings.PollIntervalMs / 1000.0));
+            _controlCenter = new ControlCenterWindow(_monitor, _journal, _sessions, _settings, ApplySettings, ShowSettings);
+            _controlCenter.Closed += (_, _) => _controlCenter = null;
+            _controlCenter.Show();
+        }
+        else
+        {
+            if (_controlCenter.WindowState == WindowState.Minimized) _controlCenter.WindowState = WindowState.Normal;
+            _controlCenter.Activate();
+            _controlCenter.Focus();
+        }
     }
 
     private void ShowSettings()
@@ -159,6 +220,11 @@ public partial class App : Application
         _tray?.UpdateState(_settings);
         _main?.RefreshFromSettings();
         _monitor?.SetInterval(_settings.PollIntervalMs);
+        if (_monitor != null) _monitor.TopProcessCount = _settings.TopProcessCount;
+        _journal?.Resize(TimeSpan.FromMinutes(Math.Clamp(_settings.HistoryMinutes, 1, 720)));
+        if (_settings.FanApplyOnStart && _settings.FanMode != "auto" && _monitor != null)
+            _monitor.SetGpuFanPolicy(_settings.FanMode, _settings.FanManualPercent, _settings.FanMaxTempC, _settings.FanHysteresisC);
+        _tray?.UpdateMetric(_monitor?.Latest ?? new SensorSnapshot(), _settings);
         _settingsWindow?.ApplyLanguage();
         UpdateHelperUi();
         TryAutoStartHelper();
@@ -290,10 +356,12 @@ public partial class App : Application
     {
         if (_exiting) return;
         _exiting = true;
+        try { _sessions?.EndSession(); } catch { }
         // Финальное сохранение на случай, если последнее изменение не успело записаться.
         try { _settingsWindow?.SyncTogglesFromSettings(); } catch { }
         try { _store.Save(_settings); } catch { }
         try { _settingsWindow?.Close(); } catch { }
+        try { _controlCenter?.Close(); } catch { }
         try { _main?.Close(); } catch { }
         try { _tray?.Dispose(); } catch { }
         try { _monitor?.Dispose(); } catch { }

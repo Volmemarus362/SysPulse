@@ -12,18 +12,31 @@ public sealed class MonitorService : IDisposable
     private readonly HardwareInfo _hardware;
     private readonly DiskActivitySensor _diskActivity;
     private readonly HelperClient _helper = new();
+    private readonly ProcessSampler _processes = new();
     private readonly double[] _cpuHistory = new double[HistoryLength];
     private readonly double[] _gpuHistory = new double[HistoryLength];
     private System.Threading.Timer? _timer;
     private int _intervalMs = DefaultIntervalMs;
     private int _tick;
     private bool _stopped;
+    private string _fanMode = "auto";
+    private int _fanManualPercent = 50;
+    private double _fanMaxTempC = 80;
+    private double _fanHysteresisC = 3;
+    private int _fanLastApplied = -1;
+    private double _fanCurveTemp;
+    private string _fanStatus = "Автоуправление прошивки";
 
     public SensorSnapshot Latest { get; private set; } = new();
     public HardwareInfo Hardware => _hardware;
     public HelperClient Helper => _helper;
     public bool GpuSensorAvailable => _gpu.Available;
     public string GpuSensorStatus => _gpu.Status;
+    public NvmlSensor Gpu => _gpu;
+    public ProcessSampler Processes => _processes;
+    public int TopProcessCount { get; set; } = 8;
+    public string GpuFanMode => _fanMode;
+    public string GpuFanStatus => _fanStatus;
 
     public event Action<SensorSnapshot>? Updated;
 
@@ -53,11 +66,88 @@ public sealed class MonitorService : IDisposable
         try { _timer?.Change(ms, ms); } catch (ObjectDisposedException) { }
     }
 
+    /// <summary>
+    /// Управление кулером NVIDIA через NVML. Auto — полный возврат прошивке. Quiet/Game/Max —
+    /// температурная кривая с гистерезисом; Manual — фиксированный процент. При перегреве,
+    /// потере датчика или выходе приложение всегда пытается вернуть Auto.
+    /// </summary>
+    public FanCommandResult SetGpuFanPolicy(string mode, int manualPercent, double maxTempC, double hysteresisC)
+    {
+        _fanManualPercent = Math.Clamp(manualPercent, 0, 100);
+        _fanMaxTempC = Math.Clamp(maxTempC, 60, 95);
+        _fanHysteresisC = Math.Clamp(hysteresisC, 0, 15);
+        var cap = _gpu.GetFanControlCapability();
+        if (mode == "auto")
+        {
+            _fanMode = "auto"; _fanLastApplied = -1; _fanStatus = "Автоуправление прошивки";
+            var r = _gpu.SetFanAuto();
+            _fanStatus = r.Ok ? "Авто: управление возвращено прошивке" : "Авто: " + r.Message;
+            return r;
+        }
+        if (!cap.Supported) return new FanCommandResult(false, "Управление кулером недоступно: " + cap.Message, null);
+        int target = TargetFanPercent(mode, _gpu.TryRead(out var gr) ? gr.TempC : 0, cap);
+        var res = _gpu.SetFanManual(target);
+        if (res.Ok)
+        {
+            _fanMode = mode; _fanLastApplied = res.AppliedPercent ?? target;
+            _fanCurveTemp = gr.TempC;
+            _fanStatus = mode == "manual" ? $"Вручную: {_fanLastApplied}%" : $"{FanModeLabel(mode)}: {_fanLastApplied}% (кривая по температуре)";
+        }
+        else
+        {
+            _fanMode = "auto"; _fanStatus = "Не удалось применить: " + res.Message;
+        }
+        return res;
+    }
+
+    private static string FanModeLabel(string mode) => mode switch { "quiet" => "Тихий", "game" => "Игровой", "max" => "Максимум", "manual" => "Вручную", _ => "Авто" };
+    private static int TargetFanPercent(string mode, double tempC, FanControlCapability cap)
+    {
+        double p = mode switch
+        {
+            "max" => 100,
+            "quiet" => tempC < 45 ? 30 : tempC < 55 ? 38 : tempC < 65 ? 50 : tempC < 75 ? 70 : tempC < 85 ? 88 : 100,
+            "game" => tempC < 40 ? 35 : tempC < 50 ? 48 : tempC < 60 ? 62 : tempC < 70 ? 78 : tempC < 80 ? 92 : 100,
+            _ => tempC,
+        };
+        return (int)Math.Round(Math.Clamp(p, cap.MinPercent, cap.MaxPercent));
+    }
+
+    private void GuardFan(SensorSnapshot s)
+    {
+        if (_fanMode == "auto") return;
+        if (!s.GpuOk || !_gpu.Available)
+        {
+            // Канал потерян: пробуем вернуть auto, но не падаем, если драйвер сейчас недоступен.
+            try { _gpu.SetFanAuto(); } catch { }
+            _fanMode = "auto"; _fanLastApplied = -1;
+            _fanStatus = "Авто: датчик GPU переподключается — ручной режим снят для безопасности";
+            return;
+        }
+        if (s.GpuTemp >= _fanMaxTempC)
+        {
+            try { _gpu.SetFanAuto(); } catch { }
+            _fanMode = "auto"; _fanLastApplied = -1;
+            _fanStatus = $"Авто: перегрев {Fmt.N(Math.Round(s.GpuTemp))}°C ≥ {Fmt.N(_fanMaxTempC)}°C — управление возвращено прошивке";
+            return;
+        }
+        if (_fanMode == "manual" || _fanMode == "max") return;
+        if (Math.Abs(s.GpuTemp - _fanCurveTemp) < _fanHysteresisC) return;
+        var cap = _gpu.GetFanControlCapability();
+        if (!cap.Supported) { _fanMode = "auto"; return; }
+        int target = TargetFanPercent(_fanMode, s.GpuTemp, cap);
+        if (target == _fanLastApplied) { _fanCurveTemp = s.GpuTemp; return; }
+        var r = _gpu.SetFanManual(target);
+        if (r.Ok) { _fanLastApplied = r.AppliedPercent ?? target; _fanCurveTemp = s.GpuTemp; _fanStatus = $"{FanModeLabel(_fanMode)}: {_fanLastApplied}% при {Fmt.N(Math.Round(s.GpuTemp))}°C"; }
+        else { _fanMode = "auto"; _fanStatus = "Кривая сброшена в авто: " + r.Message; try { _gpu.SetFanAuto(); } catch { } }
+    }
+
     private void PrimeOnce()
     {
         _cpu.Sample();
         _memory.Sample();
-        if (_gpu.Available) _gpu.TryRead(out _);
+        _gpu.TryRead(out _);
+        try { _processes.TakeSnapshot(Math.Max(1, TopProcessCount)); } catch { }
     }
 
     private void Tick()
@@ -98,22 +188,72 @@ public sealed class MonitorService : IDisposable
             BoardStatus = "помощник не запущен",
         };
 
-        if (_gpu.Available && _gpu.TryRead(out var g))
+        var health = _gpu.Health;
+        s.GpuHealth = health;
+        s.GpuRecovering = _gpu.IsRecovering;
+        s.GpuRecoveryAttempts = _gpu.RecoveryAttempts;
+        s.GpuLastSuccess = _gpu.LastSuccess;
+        s.GpuDriverVersion = _gpu.DriverVersion;
+        if (_gpu.TryRead(out var g))
         {
             s.GpuOk = true;
-            s.GpuName = string.IsNullOrWhiteSpace(g.Name) ? s.GpuName : g.Name;
+            s.GpuName = string.IsNullOrWhiteSpace(g.Name) ? "NVIDIA GPU" : g.Name;
+            s.GpuStatus = "NVML · " + _gpu.DriverVersion;
+            s.GpuDriverVersion = _gpu.DriverVersion;
             s.GpuLoad = g.Load;
             s.GpuTemp = g.TempC;
+            s.GpuTempSensorAvailable = g.TempC > 0;
             s.GpuMemUsedMb = g.MemUsedMb;
             s.GpuMemTotalMb = g.MemTotalMb;
             s.GpuPowerW = g.PowerW;
             s.GpuFanPercent = g.FanPercent;
+            s.GpuFanRpm = g.FanRpm;
+            s.GpuFanCount = g.FanCount;
+            s.GpuFanPercents = g.FanPercents ?? Array.Empty<double>();
             s.GpuClockMhz = g.ClockMhz;
+            s.GpuClockGraphicsMhz = g.ClockGraphicsMhz;
+            s.GpuClockMemMhz = g.ClockMemMhz;
+            s.GpuClockMaxGraphicsMhz = g.ClockMaxGraphicsMhz;
+            s.GpuClockMaxMemMhz = g.ClockMaxMemMhz;
+            s.GpuPowerLimitW = g.PowerLimitW;
+            s.GpuPowerMinW = g.PowerMinW;
+            s.GpuPowerMaxW = g.PowerMaxW;
+            s.GpuPowerDefaultW = g.PowerDefaultW;
+            s.GpuEnforcedPowerLimitW = g.EnforcedPowerLimitW;
+            s.GpuThermalSlowdownC = g.ThermalSlowdownTempC;
+            s.GpuShutdownTempC = g.ShutdownTempC;
+            s.GpuThrottleReasons = g.ThrottleReasons;
+            s.GpuThrottleThermal = g.Thermal || g.SwThermal;
+            s.GpuThrottlePower = g.Power;
+            s.GpuThrottleReliability = g.Reliability;
+            s.GpuThrottleApplications = g.ApplicationsClocksSetting;
+            s.GpuThrottleHardware = g.HwSlowdown || g.HwThermalSlowdown || g.HwPowerBrakeSlowdown;
+            s.GpuThrottleIdle = g.GpuIdle;
+            var tr = new List<string>();
+            if (s.GpuThrottleThermal) tr.Add("GPU_THERMAL");
+            if (g.Power) tr.Add("GPU_POWER");
+            if (g.SwPowerCap) tr.Add("SW_POWER_CAP");
+            if (g.HwSlowdown) tr.Add("HW_SLOWDOWN");
+            if (g.HwThermalSlowdown) tr.Add("HW_THERMAL");
+            if (g.ApplicationsClocksSetting) tr.Add("APP_CLOCKS");
+            if (g.SyncBoost) tr.Add("SYNC_BOOST");
+            if (g.Reliability) tr.Add("RELIABILITY");
+            s.GpuThrottleText = tr.Count == 0 ? "нет ограничений" : string.Join(" · ", tr);
+            GuardFan(s);
         }
         else
         {
             s.GpuStatus = _gpu.Status;
         }
+
+        try
+        {
+            var ps = _processes.TakeSnapshot(Math.Max(1, TopProcessCount));
+            s.TopProcesses = ps.TopCpu;
+            s.TopProcessesGpu = ps.TopGpu;
+            s.ProcessGpuAvailable = ps.GpuAvailable;
+        }
+        catch { }
 
         // История для спарклайнов: сдвигаем влево и добавляем свежее значение.
         Array.Copy(_cpuHistory, 1, _cpuHistory, 0, HistoryLength - 1);
@@ -230,7 +370,9 @@ public sealed class MonitorService : IDisposable
         _stopped = true;
         try { _timer?.Dispose(); } catch { }
         _diskActivity.Dispose();
+        if (_fanMode != "auto") { try { _gpu.SetFanAuto(); } catch { } _fanMode = "auto"; }
         _gpu.Dispose();
+        _processes.Dispose();
         _helper.Dispose();
     }
 }

@@ -15,14 +15,18 @@ public sealed class TrayService : IDisposable
     private readonly WinForms.ToolStripMenuItem _hideItem;
     private readonly WinForms.ToolStripMenuItem _autoStartItem;
     private readonly WinForms.ToolStripMenuItem _shortcutItem;
+    private readonly WinForms.ToolStripMenuItem _centerItem;
     private readonly WinForms.ToolStripMenuItem _exitItem;
     private readonly Icon _appIcon;
+    private Icon? _metricIcon;
+    private string _lastIconKey = "";
 
     public event Action? SettingsRequested;
     public event Action? ToggleClickThroughRequested;
     public event Action? ToggleAutoStartRequested;
     public event Action? ToggleHideToTongueRequested;
     public event Action? CreateShortcutRequested;
+    public event Action? ControlCenterRequested;
     public event Action? ExitRequested;
 
     public TrayService()
@@ -45,10 +49,13 @@ public sealed class TrayService : IDisposable
         _autoStartItem.Click += (_, _) => ToggleAutoStartRequested?.Invoke();
         _shortcutItem = new WinForms.ToolStripMenuItem("Создать ярлык на рабочем столе");
         _shortcutItem.Click += (_, _) => CreateShortcutRequested?.Invoke();
+        _centerItem = new WinForms.ToolStripMenuItem("Центр управления…");
+        _centerItem.Click += (_, _) => ControlCenterRequested?.Invoke();
         _exitItem = new WinForms.ToolStripMenuItem("Выход");
         _exitItem.Click += (_, _) => ExitRequested?.Invoke();
 
         _menu.Items.Add(_settingsItem);
+        _menu.Items.Add(_centerItem);
         _menu.Items.Add(_clickThroughItem);
         _menu.Items.Add(_hideItem);
         _menu.Items.Add(new WinForms.ToolStripSeparator());
@@ -113,6 +120,7 @@ public sealed class TrayService : IDisposable
         _hideItem.Visible = settings.HideTongueEnabled;
         _autoStartItem.Text = Loc.T("Автозапуск с Windows");
         _shortcutItem.Text = Loc.T("Создать ярлык на рабочем столе");
+        _centerItem.Text = Loc.T("Центр управления…");
         _exitItem.Text = Loc.T("Выход");
         _icon.Text = Loc.T("SysPulse — системный монитор");
         _clickThroughItem.Checked = settings.ClickThrough;
@@ -122,6 +130,87 @@ public sealed class TrayService : IDisposable
     public void ShowMenuAtCursor()
     {
         try { _menu.Show(WinForms.Cursor.Position); } catch { }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    /// <summary>Живой значок трея: крупное число температуры/загрузки вместо логотипа.</summary>
+    public void UpdateMetric(SensorSnapshot s, AppSettings settings)
+    {
+        string mode = settings.TrayIconMode;
+        string text; Color accent; string tip;
+        if (mode == "gpu_temp")
+        {
+            if (s.GpuOk && s.GpuTemp > 0)
+            {
+                text = Fmt.N(Math.Round(s.GpuTemp)) + "°";
+                accent = s.GpuTemp >= 82 ? Color.FromArgb(248, 113, 113) : s.GpuTemp >= 68 ? Color.FromArgb(245, 158, 11) : Color.FromArgb(45, 212, 191);
+            }
+            else { text = "—"; accent = Color.FromArgb(100, 116, 139); }
+            tip = $"SysPulse · GPU {text}";
+        }
+        else if (mode == "cpu_temp")
+        {
+            if (s.CpuTempC is double c)
+            {
+                text = Fmt.N(Math.Round(c)) + "°";
+                accent = c >= 85 ? Color.FromArgb(248, 113, 113) : c >= 72 ? Color.FromArgb(245, 158, 11) : Color.FromArgb(56, 189, 248);
+            }
+            else { text = "—"; accent = Color.FromArgb(100, 116, 139); }
+            tip = $"SysPulse · CPU {text}";
+        }
+        else if (mode == "ram")
+        {
+            text = Fmt.N(Math.Round(s.RamLoadPercent)) + "%";
+            accent = s.RamLoadPercent >= 90 ? Color.FromArgb(248, 113, 113) : Color.FromArgb(129, 140, 248);
+            tip = $"SysPulse · RAM {text}";
+        }
+        else
+        {
+            if (_lastIconKey == "default") return;
+            _lastIconKey = "default";
+            _icon.Icon = _appIcon;
+            _metricIcon?.Dispose(); _metricIcon = null;
+            _icon.Text = "SysPulse — системный монитор";
+            return;
+        }
+        string key = mode + "|" + text + "|" + accent.ToArgb();
+        _icon.Text = tip.Length > 63 ? tip[..63] : tip;
+        if (key == _lastIconKey) return;
+        try
+        {
+            using var bmp = new Bitmap(32, 32);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.Clear(Color.Transparent);
+                using var path = new System.Drawing.Drawing2D.GraphicsPath();
+                const int d = 7;
+                path.AddArc(1, 1, d, d, 180, 90); path.AddArc(24, 1, d, d, 270, 90);
+                path.AddArc(24, 24, d, d, 0, 90); path.AddArc(1, 24, d, d, 90, 90); path.CloseFigure();
+                using var bg = new SolidBrush(Color.FromArgb(14, 23, 34));
+                using var ring = new Pen(accent, 1.8f);
+                g.FillPath(bg, path); g.DrawPath(ring, path);
+                using var font = new Font("Bahnschrift", text.Length >= 3 ? 12.5f : 13.5f, System.Drawing.FontStyle.Bold, GraphicsUnit.Pixel);
+                using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                using var fg = new SolidBrush(Color.FromArgb(240, 250, 252));
+                g.DrawString(text, font, fg, new RectangleF(0, 0, 32, 33), sf);
+            }
+            IntPtr h = bmp.GetHicon();
+            try
+            {
+                using var tmp = Icon.FromHandle(h);
+                var fresh = (Icon)tmp.Clone();
+                _metricIcon?.Dispose();
+                _metricIcon = fresh;
+                _icon.Icon = fresh;
+            }
+            finally { DestroyIcon(h); }
+            _lastIconKey = key;
+        }
+        catch { }
     }
 
     public void ShowBalloon(string title, string text, bool warning = false)
@@ -144,5 +233,6 @@ public sealed class TrayService : IDisposable
         catch { }
         try { _menu.Dispose(); } catch { }
         try { _appIcon.Dispose(); } catch { }
+        try { _metricIcon?.Dispose(); } catch { }
     }
 }

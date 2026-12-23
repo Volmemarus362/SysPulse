@@ -227,11 +227,12 @@ public static class SensorsHost
     }
 }
 
-/// <summary>Обёртка над LibreHardwareMonitor: температуры CPU, платы и накопителей.</summary>
+/// <summary>Обёртка над LibreHardwareMonitor: температуры CPU, платы и накопителей + каналы вентиляторов.</summary>
 public sealed class HardwareSensors : IDisposable
 {
     private readonly Computer? _computer;
     private readonly List<IHardware> _all = new();
+    private readonly object _syncRoot = new();
     private readonly string _error = "";
     private readonly string _cpuName = "";
     private string _lastBoardSource = "";
@@ -247,6 +248,8 @@ public sealed class HardwareSensors : IDisposable
                 IsMotherboardEnabled = true,
                 IsStorageEnabled = true,
                 IsControllerEnabled = false,
+                // Управление вентиляторами GPU (LHM/NVAPI) идёт через те же IControl-сенсоры.
+                IsGpuEnabled = true,
             };
             _computer.Open();
             foreach (var hw in _computer.Hardware)
@@ -291,6 +294,9 @@ public sealed class HardwareSensors : IDisposable
     {
         var payload = new SensorPayload { Status = _error };
         if (_computer == null) return payload;
+        lock (_syncRoot)
+        {
+        if (_disposed) return payload;
         try
         {
             foreach (var hw in _all)
@@ -385,6 +391,7 @@ public sealed class HardwareSensors : IDisposable
             SensorsHost.Log("HardwareSensors.Read: " + ex.Message);
         }
         return payload;
+        }
     }
 
     internal static string GetProcessPath(uint pid)
@@ -410,8 +417,11 @@ public sealed class HardwareSensors : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        try { _computer?.Close(); } catch { }
+        lock (_syncRoot)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { _computer?.Close(); } catch { }
+        }
     }
 }

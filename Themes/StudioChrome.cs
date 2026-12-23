@@ -216,14 +216,16 @@ internal static class StudioDraw
                 brandRight = tx + Math.Max(titleW, sw);
             }
         }
-        // Время — отдельный аккуратный чип слева от кнопок. Если места мало, оно исчезает первым.
-        double clockW = 46, clockX = bx - 8 - clockW;
-        if (!compact && w >= 560 && clockX > brandRight + 10)
+        // Время — контрастный чип с акцентом. Его можно отключить в настройках;
+        // при нехватке места он уступает показателям первым.
+        double clockW = 60, clockX = bx - 9 - clockW;
+        if (cfg.ShowClock && !compact && clockX > brandRight + 8)
         {
             string clock = s.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
             double cy = top + bs / 2;
-            p.RoundRect(Painter.Br(A(k.Text, (byte)(k.Light ? 13 : 15))), Painter.Br(A(k.Border, (byte)(k.Light ? 90 : 70))), 0.8, clockX, cy - 9.5, clockW, 19, 6);
-            p.DrawTextCentered(clock, clockX + clockW / 2, cy - 6.4, compact ? 8.6 : 9.0, Painter.Br(k.Muted), FontWeights.SemiBold, "Bahnschrift");
+            p.RoundRect(Gradient(A(k.Accent2, (byte)(k.Light ? 24 : 30)), A(k.Accent, (byte)(k.Light ? 18 : 24)), 25),
+                Painter.Br(A(k.Accent, (byte)(k.Light ? 135 : 125))), 1, clockX, cy - 10.5, clockW, 21, 6.5);
+            p.DrawTextCentered(clock, clockX + clockW / 2, cy - 7.2, 10.2, Painter.Br(k.Text), FontWeights.Bold, "Bahnschrift");
         }
         return new StudioHeader(toggle, hide, top, bs, pad, bottom, top + bs + (compact ? 0 : (small ? 7 : 10)), brandRight);
     }

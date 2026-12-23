@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows.Media;
+using SysPulse.Services;
 
 namespace SysPulse;
 
@@ -100,6 +101,24 @@ public sealed class AppSettings
     public bool ClickThrough { get; set; } = false;
     public bool Topmost { get; set; } = true;
     public bool AutoStart { get; set; } = false;
+    /// <summary>Показывать часы в шапке виджета.</summary>
+    public bool ShowClock { get; set; } = true;
+    /// <summary>Режим значка трея: default (логотип), gpu_temp, cpu_temp, ram.</summary>
+    public string TrayIconMode { get; set; } = "gpu_temp";
+    public bool HotkeysEnabled { get; set; } = true;
+    public string HotkeySettings { get; set; } = "Ctrl+Alt+S";
+    public string HotkeyClickThrough { get; set; } = "Ctrl+Alt+L";
+    public string HotkeyToggleCompact { get; set; } = "Ctrl+Alt+H";
+    public int HistoryMinutes { get; set; } = 30;
+    public int TopProcessCount { get; set; } = 5;
+    /// <summary>auto — системное управление, manual/quiet/game/max — программная кривая.</summary>
+    public string FanMode { get; set; } = "auto";
+    public int FanManualPercent { get; set; } = 50;
+    public string FanSelectedId { get; set; } = "";
+    public int FanHysteresisC { get; set; } = 3;
+    public int FanMaxTempC { get; set; } = 80;
+    public bool FanApplyOnStart { get; set; } = false;
+    public string LastCsvDirectory { get; set; } = "";
 
     public bool IsEnabled(MetricKind kind) => !DisabledMetrics.Contains(kind.ToString());
 
@@ -146,6 +165,19 @@ public sealed class AppSettings
         }
         DisabledMetrics = (DisabledMetrics ?? new List<string>()).Where(valid.Contains).Distinct().ToList();
         if (BackgroundOpacity is < 0.35 or > 1.0) BackgroundOpacity = 0.94;
+        if (TrayIconMode is not ("default" or "gpu_temp" or "cpu_temp" or "ram")) TrayIconMode = "gpu_temp";
+        if (string.IsNullOrWhiteSpace(HotkeySettings)) HotkeySettings = "Ctrl+Alt+S";
+        if (string.IsNullOrWhiteSpace(HotkeyClickThrough)) HotkeyClickThrough = "Ctrl+Alt+L";
+        HotkeyToggleCompact = string.IsNullOrWhiteSpace(HotkeyToggleCompact) ? "Ctrl+Alt+H" : HotkeyToggleCompact.Trim();
+        HotkeySettings = HotkeySettings.Trim(); HotkeyClickThrough = HotkeyClickThrough.Trim();
+        HistoryMinutes = Math.Clamp(HistoryMinutes <= 0 ? 30 : HistoryMinutes, 1, 720);
+        TopProcessCount = Math.Clamp(TopProcessCount <= 0 ? 5 : TopProcessCount, 1, 12);
+        if (FanMode is not ("auto" or "manual" or "quiet" or "game" or "max")) FanMode = "auto";
+        FanManualPercent = Math.Clamp(FanManualPercent, 0, 100);
+        FanHysteresisC = Math.Clamp(FanHysteresisC, 0, 15);
+        FanMaxTempC = Math.Clamp(FanMaxTempC <= 0 ? 80 : FanMaxTempC, 60, 95);
+        FanSelectedId ??= "";
+        LastCsvDirectory ??= "";
         MetricOrderIndex = MetricOrder.Select((s, i) => (s, i)).ToDictionary(x => x.s, x => x.i);
     }
 
@@ -182,7 +214,40 @@ public sealed class SensorSnapshot
     public double GpuMemTotalMb { get; set; }
     public double GpuPowerW { get; set; }
     public double GpuFanPercent { get; set; }
+    public double GpuFanRpm { get; set; }
+    public int GpuFanCount { get; set; }
+    public double[] GpuFanPercents { get; set; } = Array.Empty<double>();
+    public bool GpuTempSensorAvailable { get; set; }
+    public string GpuDriverVersion { get; set; } = "";
+    public GpuHealth GpuHealth { get; set; } = GpuHealth.Unavailable;
+    public bool GpuRecovering { get; set; }
+    public int GpuRecoveryAttempts { get; set; }
+    public DateTime? GpuLastSuccess { get; set; }
+    public double GpuClockGraphicsMhz { get; set; }
+    public double GpuClockMemMhz { get; set; }
+    public double GpuClockMaxGraphicsMhz { get; set; }
+    public double GpuClockMaxMemMhz { get; set; }
+    public double GpuPowerLimitW { get; set; }
+    public double GpuPowerMinW { get; set; }
+    public double GpuPowerMaxW { get; set; }
+    public double GpuPowerDefaultW { get; set; }
+    public double GpuEnforcedPowerLimitW { get; set; }
+    public double GpuThermalSlowdownC { get; set; }
+    public double GpuShutdownTempC { get; set; }
+    public ulong GpuThrottleReasons { get; set; }
+    public bool GpuThrottleThermal { get; set; }
+    public bool GpuThrottlePower { get; set; }
+    public bool GpuThrottleReliability { get; set; }
+    public bool GpuThrottleApplications { get; set; }
+    public bool GpuThrottleHardware { get; set; }
+    public bool GpuThrottleIdle { get; set; }
+    public string GpuThrottleText { get; set; } = "";
     public double GpuClockMhz { get; set; }
+
+    // Top processes (CPU/RAM/GPU) sampled by ProcessSampler.
+    public IReadOnlyList<ProcessUsage> TopProcesses { get; set; } = Array.Empty<ProcessUsage>();
+    public IReadOnlyList<ProcessUsage> TopProcessesGpu { get; set; } = Array.Empty<ProcessUsage>();
+    public bool ProcessGpuAvailable { get; set; }
 
     // CPU
     public string CpuName { get; set; } = "Ryzen 7 5700G";
