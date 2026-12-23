@@ -165,19 +165,19 @@ Get-FileHash .\SysPulse-2.4.0-win-x64.zip -Algorithm SHA256
 Требования: Windows 10/11 x64 и [.NET SDK 9](https://dotnet.microsoft.com/download/dotnet/9.0).
 
 ```powershell
-git clone https://github.com/OWNER/SysPulse.git SysPulse   # замените OWNER на имя владельца репозитория
+git clone https://github.com/Volmemarus362/SysPulse.git SysPulse
 cd SysPulse
 dotnet build .\SysPulse.csproj -c Release
 dotnet run --project .\SysPulse.csproj -c Release
 ```
 
-Готовый автономный релиз, архив и контрольные суммы создаёт скрипт:
+Для сборки готового релиза дополнительно нужен [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`ISCC.exe`). Установщик, портативный архив и контрольные суммы создаёт скрипт:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-release.ps1
 ```
 
-Он публикует `win-x64` self-contained сборку в `publish/`, кладёт архив в `dist/` и создаёт `dist/SHA256SUMS.txt`. Каталоги `publish/`, `dist/`, `bin/`, `obj/`, `.uitest/` исключены из Git.
+Он публикует `win-x64` self-contained сборку в `publish/`, кладёт портативный архив `SysPulse-<версия>-win-x64.zip` и установщик `SysPulse-Setup-<версия>.exe` в `dist/` и создаёт `dist/SHA256SUMS.txt`. Каталоги `publish/`, `dist/`, `bin/`, `obj/`, `.uitest/` исключены из Git.
 
 Сторонние компоненты: .NET, [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), [PresentMon](https://github.com/GameTechDev/PresentMon), [PawnIO](https://github.com/namazso/PawnIO). Полный перечень лицензий — в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); тексты PresentMon и PawnIO поставляются в папке `Resources`.
 
