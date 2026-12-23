@@ -6,7 +6,7 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/Volmemarus362/SysPulse/releases/download/v3.1.1/SysPulse-3.1.1-win-x64.zip",
-      "hash": "465c50e3fb3a0bcc6f669c1f4db53c8bade042e9ec48fc18420db29c4874ad9c",
+      "hash": "ebbd7e2a12dbde167529edc292578c1a5ce6bc86db542db7bf01bb89ca7b82bd",
       "extract_dir": "SysPulse-3.1.1-win-x64"
     }
   },
