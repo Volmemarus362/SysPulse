@@ -88,12 +88,14 @@ public sealed class WirelessBatteryService : IDisposable
     private const ushort SteelSeriesVendorId = 0x1038;
     private const ushort CorsairVendorId = 0x1B1C;
     private const ushort SonyVendorId = 0x054C;
+    private const ushort AttackSharkVendorId = AttackSharkProtocol.VendorId;
 
     private const string RazerTransport = "Razer HID";
     private const string LogitechTransport = "Logitech HID++";
     private const string SteelSeriesTransport = "SteelSeries HID";
     private const string CorsairTransport = "Corsair HID";
     private const string SonyTransport = "Sony HID";
+    private const string AttackSharkTransport = AttackSharkProtocol.Transport;
     private const string XboxTransport = "Xbox XInput";
     private const string BluetoothTransport = "Bluetooth";
 
@@ -345,6 +347,7 @@ public sealed class WirelessBatteryService : IDisposable
     private readonly Func<DateTime> _clock;
     private readonly Func<IReadOnlyList<PollStage>> _discover;
     private readonly ConcurrentDictionary<string, LogitechSlot> _logitechSlots = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, AttackSharkBatteryWatcher> _attackSharkWatchers = new(StringComparer.OrdinalIgnoreCase);
 
     private IReadOnlyList<WirelessBatteryInfo> _devices = Array.Empty<WirelessBatteryInfo>();
     private IReadOnlyList<WirelessBatteryInfo> _diagnostics = Array.Empty<WirelessBatteryInfo>();
@@ -438,6 +441,8 @@ public sealed class WirelessBatteryService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        foreach (var watcher in _attackSharkWatchers.Values) watcher.Dispose();
+        _attackSharkWatchers.Clear();
     }
 
     /// <summary>
@@ -596,6 +601,7 @@ public sealed class WirelessBatteryService : IDisposable
         SteelSeriesVendorId => SteelSeriesDevices.ContainsKey(hi.ProductId),
         CorsairVendorId => CorsairDevices.ContainsKey(hi.ProductId),
         SonyVendorId => SonyGamepadPids.ContainsKey(hi.ProductId),
+        AttackSharkVendorId => AttackSharkProtocol.IsDevice(hi.VendorId, hi.ProductId),
         _ => false,
     };
 
@@ -605,6 +611,7 @@ public sealed class WirelessBatteryService : IDisposable
         LogitechVendorId => LogitechTransport,
         SteelSeriesVendorId => SteelSeriesTransport,
         CorsairVendorId => CorsairTransport,
+        AttackSharkVendorId => AttackSharkTransport,
         _ => SonyTransport,
     };
 
@@ -614,6 +621,7 @@ public sealed class WirelessBatteryService : IDisposable
         LogitechVendorId => CollectLogitech(parts, ct),
         SteelSeriesVendorId => CollectSteelSeries(parts),
         CorsairVendorId => CollectCorsair(parts, ct),
+        AttackSharkVendorId => CollectAttackShark(parts, ct),
         _ => CollectSony(parts),
     };
 
@@ -1282,6 +1290,51 @@ public sealed class WirelessBatteryService : IDisposable
     // ---------------------------------------------------------------------------------------------
     // 5. Sony DualSense / DualSense Edge / DualShock 4 (VID_054C)
     // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Attack Shark X11/X6: слушаем interrupt-IN. Это единственный доступный способ получить заряд
+    /// у 2,4 ГГц-донгла (команды записи не используются). Интерфейсы открываются один раз на сессию,
+    /// поэтому редкое событие не теряется между тридцатисекундными опросами.
+    /// </summary>
+    private List<WirelessBatteryInfo> CollectAttackShark(List<HidNative.HidInterface> parts, CancellationToken ct)
+    {
+        var active = new List<(HidNative.HidInterface Info, AttackSharkBatteryWatcher Watcher)>();
+        foreach (var hi in parts.Where(p => p.InputReportByteLength >= 5)
+                     .OrderByDescending(p => p.UsagePage == 0xFF00).ThenBy(p => p.InputReportByteLength))
+        {
+            ct.ThrowIfCancellationRequested();
+            var watcher = _attackSharkWatchers.GetOrAdd(hi.Path, p => new AttackSharkBatteryWatcher(p, hi.InputReportByteLength));
+            watcher.EnsureStarted();
+            active.Add((hi, watcher));
+        }
+
+        // Первое событие обычно приходит сразу после открытия; даём ему короткое окно,
+        // а если мышь спит — просто не показываем выдуманный уровень до пробуждения.
+        long deadline = Environment.TickCount64 + 320;
+        while (Environment.TickCount64 < deadline && !ct.IsCancellationRequested && !active.Any(a => a.Watcher.TryGet(out _, out _, out _)))
+            Thread.Sleep(20);
+
+        foreach (var (hi, watcher) in active)
+        {
+            if (!watcher.TryGet(out int percent, out bool? charging, out long reports)) continue;
+            bool wireless = hi.ProductId == AttackSharkProtocol.WirelessPid;
+            return new List<WirelessBatteryInfo>
+            {
+                new()
+                {
+                    DeviceId = string.IsNullOrWhiteSpace(hi.PhysicalId) ? hi.Path : hi.PhysicalId,
+                    PhysicalId = hi.PhysicalId,
+                    Name = AttackSharkProtocol.FriendlyName(hi.ProductId),
+                    Percent = percent,
+                    IsCharging = charging ?? (!wireless ? true : null),
+                    Status = WirelessBatteryStatus.Ok,
+                    Transport = AttackSharkTransport,
+                    Detail = $"{(wireless ? "2.4 GHz" : "USB")} · rx {reports}",
+                },
+            };
+        }
+        return new List<WirelessBatteryInfo>();
+    }
 
     private static List<WirelessBatteryInfo> CollectSony(List<HidNative.HidInterface> parts)
     {

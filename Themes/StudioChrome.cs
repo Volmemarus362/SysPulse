@@ -228,14 +228,10 @@ internal static class StudioDraw
         }
         toggle = new Rect(bx, top, bs, bs);
         DrawButton(p, bx, top, bs, k.Accent2, k.Accent, k.Light, StudioGlyph.Up);
-        Rect? center = null;
-        // Кнопка открытия центра есть только в развёрнутом виде; компактную полоску не меняем.
-        if (!compact)
-        {
-            bx -= bs + 6;
-            center = new Rect(bx, top, bs, bs);
-            DrawButton(p, bx, top, bs, k.Accent, k.Accent2, k.Light, StudioGlyph.Center);
-        }
+        // Кнопка центра управления доступна и в компактной полоске — это самый быстрый путь к настройкам.
+        bx -= bs + (compact ? 4 : 6);
+        Rect? center = new Rect(bx, top, bs, bs);
+        DrawButton(p, bx, top, bs, k.Accent, k.Accent2, k.Light, StudioGlyph.Center);
 
         double logo = compact ? Math.Clamp(h * 0.57, 25, 34) : bs;
         double x = pad;
@@ -300,7 +296,7 @@ internal static class StudioDraw
         // Правый блок до кнопок управления. Сначала резервируем место под заряд HID,
         // затем под часы; если оба чипа не помещаются, часы уступают батарее.
         // Это исключает наложение на название даже на минимальной ширине окна.
-        double rightLimit = bx - 9;
+        double rightLimit = bx - (compact ? 6 : 9);
         double batteryWidth = batteries.Count <= 1 ? 56 : batteries.Count * 40 + (batteries.Count - 1) * 2;
         bool hasBatteries = !compact && batteries.Count > 0;
         bool batteriesFit = hasBatteries && rightLimit - batteryWidth >= brandRight + (batteries.Count > 1 ? 4 : 5);

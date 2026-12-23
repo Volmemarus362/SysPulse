@@ -132,7 +132,7 @@ internal sealed class StudioCardTheme : WidgetTheme
             StudioCompact.Render(p, width, height, s, cfg, _k);
             _toggle = StudioCompact.Toggle;
             _hide = StudioCompact.Hide;
-            _center = null;
+            _center = StudioCompact.Center;
             return;
         }
         StudioDraw.Backdrop(p, _k, width, height, cfg);

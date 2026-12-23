@@ -6,7 +6,13 @@
 
 > **Anti-cheat note:** SysPulse does not inject into games. FPS/frame times come from Windows ETW via Intel PresentMon; hardware access uses LibreHardwareMonitor/PawnIO. This reduces incompatibility risks but does not guarantee anti-cheat approval — every vendor decides which drivers it allows.
 
-## SysPulse 3.1
+## SysPulse 3.1.2
+
+- **Attack Shark X11 / X6 battery level:** read-only background HID listener for the 2.4 GHz receiver (`1D57:FA60`) and USB cable mode (`1D57:FA55`). Parses the mouse's own five-byte battery events, reports discharging / charging / fully charged and keeps the last valid reading while the mouse sleeps. No vendor commands are sent to the device.
+- **Control Center button in the compact strip:** the four-tile button now sits in the compact header as well; FPS, GPU, CPU and HID battery still fit at the minimum 340×40 DIP size.
+- **Previous 3.1.1 highlights:** refreshed widget header, Aurora unified settings, potato mode, cleaner gaming-session filtering and the LAN firewall rule for the phone dashboard.
+
+## SysPulse 3.1 features
 
 - **Potato mode** in Quick Settings: a lightweight profile that keeps FPS, CPU/GPU load and temperature, and disables RAM, disk, network and process polling. Turn it off to restore your previous metric selection.
 - **Control Center button** in the full widget header; the compact strip stays unchanged.

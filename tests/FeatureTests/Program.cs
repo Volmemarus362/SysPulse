@@ -52,6 +52,24 @@ static void Check(bool condition, string name) => T.Check(condition, name);
     Check(WirelessBatteryService.TryParseSonyBatteryReport(dsReport, isDualSense: true, isBluetooth: false, out int dsp, out bool dsch)
         && dsp == 65 && dsch, "Sony DualSense USB battery parser");
 
+    // Attack Shark X11/X6, 2.4 ГГц-донгл: 03 55 <40|41> <состояние> <процент>.
+    Check(AttackSharkProtocol.TryParseBattery(new byte[] { 0x03, 0x55, 0x40, 0x01, 0x64 }, out int asp, out bool? ach)
+        && asp == 100 && ach == false, "Attack Shark X11: normal report 100%");
+    Check(AttackSharkProtocol.TryParseBattery(new byte[] { 0x03, 0x55, 0x40, 0x03, 64, 0, 0 }, out asp, out ach)
+        && asp == 64 && ach == true, "Attack Shark X11: charging report, extra trailing bytes ignored");
+    Check(AttackSharkProtocol.TryParseBattery(new byte[] { 0x03, 0x55, 0x41, 0x02, 100 }, out asp, out ach)
+        && asp == 100 && ach == true, "Attack Shark X11: alternate battery event fully charged");
+    Check(!AttackSharkProtocol.TryParseBattery(new byte[] { 0x03, 0x55, 0x40, 0x01, 101 }, out _, out _)
+        && !AttackSharkProtocol.TryParseBattery(new byte[] { 0x03, 0x55, 0x40, 0x01, 0xFF }, out _, out _)
+        && !AttackSharkProtocol.TryParseBattery(new byte[] { 0x03, 0x55, 0x40, 0x09, 50 }, out _, out _)
+        && !AttackSharkProtocol.TryParseBattery(new byte[] { 0x03, 0x55, 0x42, 0x01, 50 }, out _, out _)
+        && !AttackSharkProtocol.TryParseBattery(new byte[] { 0x03, 0x56, 0x40, 0x01, 50 }, out _, out _)
+        && !AttackSharkProtocol.TryParseBattery(new byte[] { 0x03, 0x55 }, out _, out _),
+        "Attack Shark X11: malformed, out-of-range and unrelated reports rejected");
+    Check(AttackSharkProtocol.IsDevice(0x1D57, 0xFA60) && AttackSharkProtocol.IsDevice(0x1D57, 0xFA55)
+        && !AttackSharkProtocol.IsDevice(0x1D57, 0xFA61) && !AttackSharkProtocol.IsDevice(0x1532, 0xFA60),
+        "Attack Shark X11/X6 receiver and wired IDs are allow-listed");
+
     // DeviceKind classification
     Check(WirelessBatteryInfo.ClassifyDeviceKind("Xbox Wireless Controller", "Xbox XInput") == "gamepad", "Xbox classified as gamepad");
     Check(WirelessBatteryInfo.ClassifyDeviceKind("Sony DualSense Controller", "Sony HID") == "gamepad", "DualSense classified as gamepad");

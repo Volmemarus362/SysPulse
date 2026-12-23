@@ -16,7 +16,7 @@ namespace SysPulse.Themes;
 /// </summary>
 internal static class StudioCompact
 {
-    public static Rect? Toggle, Hide;
+    public static Rect? Toggle, Hide, Center;
     private static readonly Color CT = Painter.Col(45, 212, 191);
     private static readonly Color CB = Painter.Col(56, 189, 248);
     private static readonly Color CG = Painter.Col(52, 211, 153);
@@ -111,7 +111,9 @@ internal static class StudioCompact
         int count = (m.Fps ? 1 : 0) + (m.Gpu ? 1 : 0) + (m.Cpu ? 1 : 0) + devices.Count + (m.Hid && batteries.Count == 0 ? 1 : 0);
         double total = fpsW + gpuW + cpuW + hidW + gap * Math.Max(0, count - 1);
         bool brand = hd.BrandRight > 0;
-        double rightLimit = hd.Toggle.X - 8;
+        // Справа теперь три кнопки (центр управления, компакт/развернуть, скрыть), поэтому
+        // контент может занимать место только до левой из них.
+        double rightLimit = (hd.Center?.X ?? hd.Toggle.X) - 8;
         double clockW = 55, clockGap = 7;
         double areaLeft = brand ? hd.BrandRight + 15 : hd.Pad;
         double availWithClock = rightLimit - areaLeft - clockW - clockGap;
@@ -129,10 +131,10 @@ internal static class StudioCompact
 
     public static void Render(Painter p, double w, double h, SensorSnapshot s, AppSettings cfg, StudioLook k)
     {
-        Toggle = null; Hide = null;
+        Toggle = null; Hide = null; Center = null;
         StudioDraw.Backdrop(p, k, w, h, cfg);
         var hd = StudioDraw.Header(p, k, w, h, s, cfg, compact: true);
-        Toggle = hd.Toggle; Hide = hd.Hide;
+        Toggle = hd.Toggle; Hide = hd.Hide; Center = hd.Center;
         var m = Read(cfg);
         // Заряд — полноценный слот полоски, наравне с FPS/ГП/ЦП. Если данных ещё нет,
         // показываем «—» и сохраняем место стабильным. Часы и бренд уступают ему первыми.

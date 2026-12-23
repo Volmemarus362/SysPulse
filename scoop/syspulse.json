@@ -1,13 +1,13 @@
 {
-  "version": "3.1.1",
+  "version": "3.1.2",
   "description": "Local injection-free system monitor, game overlay, Web SensorPanel, HID battery tracker, and fan controller for Windows.",
   "homepage": "https://github.com/Volmemarus362/SysPulse",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/Volmemarus362/SysPulse/releases/download/v3.1.1/SysPulse-3.1.1-win-x64.zip",
-      "hash": "ebbd7e2a12dbde167529edc292578c1a5ce6bc86db542db7bf01bb89ca7b82bd",
-      "extract_dir": "SysPulse-3.1.1-win-x64"
+      "url": "https://github.com/Volmemarus362/SysPulse/releases/download/v3.1.2/SysPulse-3.1.2-win-x64.zip",
+      "hash": "b20bbc0ba4ab81cbba75dcd7c2fa2e17506df9ad44a5b06ee628c9ad4cb1eaae",
+      "extract_dir": "SysPulse-3.1.2-win-x64"
     }
   },
   "shortcuts": [
