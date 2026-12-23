@@ -147,6 +147,7 @@ public partial class MainWindow : Window
         {
             UpdateLayout();
             PositionWindow(forceDefault: false);
+            KeepOutOfTaskbar();
             _positioned = true;
             Opacity = 1;
             if (_settings.HiddenToTongue)
@@ -539,6 +540,7 @@ public partial class MainWindow : Window
     private void OnDragCompleted()
     {
         if (_hwnd == IntPtr.Zero) return;
+        KeepOutOfTaskbar();
         if (Native.GetWindowRect(_hwnd, out var r))
         {
             _settings.WindowLeft = r.Left;
@@ -546,6 +548,22 @@ public partial class MainWindow : Window
             UserMoved?.Invoke();
             _save();
         }
+    }
+
+    /// <summary>
+    /// Панель задач зарезервирована в WorkingArea. После перетаскивания и при запуске
+    /// возвращаем окно в рабочую область, чтобы topmost-полоска не закрывала значки и вкладки панели задач.
+    /// </summary>
+    private void KeepOutOfTaskbar()
+    {
+        if (_hwnd == IntPtr.Zero || !Native.GetWindowRect(_hwnd, out var r)) return;
+        int w = r.Right - r.Left, h = r.Bottom - r.Top;
+        var screen = WinForms.Screen.FromRectangle(new System.Drawing.Rectangle(r.Left, r.Top, Math.Max(1, w), Math.Max(1, h)));
+        var wa = screen.WorkingArea;
+        int left = ClampAxis(r.Left, wa.Left, wa.Right - w);
+        int top = ClampAxis(r.Top, wa.Top, wa.Bottom - h);
+        if (left == r.Left && top == r.Top) return;
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, left, top, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
     }
 
     /// <summary>Применить изменившиеся настройки (тема, показатели, прозрачность, клик-сквозь).</summary>
