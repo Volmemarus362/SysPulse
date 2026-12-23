@@ -467,16 +467,14 @@ public partial class SettingsWindow : Window
 
     private void UpdateArrowStates()
     {
-        var groups = OrderedGroups();
         for (int i = 0; i < _settings.MetricOrder.Count; i++)
         {
             if (!Enum.TryParse<MetricKind>(_settings.MetricOrder[i], out var kind)) continue;
             if (!_rows.TryGetValue(kind, out var parts)) continue;
-            int groupIndex = groups.IndexOf(MetricCatalog.Get(kind).Group);
-            SetArrowEnabled(parts.First, groupIndex > 0);
-            SetArrowEnabled(parts.Up, groupIndex > 0);
-            SetArrowEnabled(parts.Down, groupIndex >= 0 && groupIndex < groups.Count - 1);
-            SetArrowEnabled(parts.Last, groupIndex >= 0 && groupIndex < groups.Count - 1);
+            SetArrowEnabled(parts.First, i > 0);
+            SetArrowEnabled(parts.Up, i > 0);
+            SetArrowEnabled(parts.Down, i < _settings.MetricOrder.Count - 1);
+            SetArrowEnabled(parts.Last, i < _settings.MetricOrder.Count - 1);
         }
     }
 
@@ -505,13 +503,11 @@ public partial class SettingsWindow : Window
     private void MoveMetricToEdge(object sender, bool toEnd)
     {
         if (sender is not Button { Tag: MetricKind kind }) return;
-        var groups = OrderedGroups();
-        string group = MetricCatalog.Get(kind).Group;
-        int index = groups.IndexOf(group);
-        if (index < 0 || (toEnd && index == groups.Count - 1) || (!toEnd && index == 0)) return;
-        groups.RemoveAt(index);
-        if (toEnd) groups.Add(group); else groups.Insert(0, group);
-        ApplyGroupOrder(groups);
+        string name = kind.ToString();
+        int index = _settings.MetricOrder.IndexOf(name);
+        if (index < 0 || (toEnd && index == _settings.MetricOrder.Count - 1) || (!toEnd && index == 0)) return;
+        _settings.MetricOrder.RemoveAt(index);
+        if (toEnd) _settings.MetricOrder.Add(name); else _settings.MetricOrder.Insert(0, name);
         BuildMetricRows();
         _onChanged();
     }
@@ -519,44 +515,15 @@ public partial class SettingsWindow : Window
     private void MoveMetric(object sender, int delta)
     {
         if (sender is not Button { Tag: MetricKind kind }) return;
-        var groups = OrderedGroups();
-        string group = MetricCatalog.Get(kind).Group;
-        int index = groups.IndexOf(group);
+        string name = kind.ToString();
+        int index = _settings.MetricOrder.IndexOf(name);
         int target = index + delta;
-        if (index < 0 || target < 0 || target >= groups.Count) return;
-        // Вертикальный вид рисует один показатель группой (ГП, ЦП, ОЗУ…), поэтому стрелка
-        // перемещает весь аппаратный блок. Внутренний порядок строк блока сохраняется.
-        groups.RemoveAt(index);
-        groups.Insert(target, group);
-        ApplyGroupOrder(groups);
+        if (index < 0 || target < 0 || target >= _settings.MetricOrder.Count) return;
+        // Перемещаем ровно одну строку: соседние метрики и их порядок не меняются.
+        _settings.MetricOrder.RemoveAt(index);
+        _settings.MetricOrder.Insert(target, name);
         BuildMetricRows();
         _onChanged();
-    }
-
-    private List<string> OrderedGroups()
-    {
-        var result = new List<string>();
-        foreach (string name in _settings.MetricOrder)
-        {
-            if (!Enum.TryParse<MetricKind>(name, out var kind)) continue;
-            string group = MetricCatalog.Get(kind).Group;
-            if (!result.Contains(group)) result.Add(group);
-        }
-        return result;
-    }
-
-    private void ApplyGroupOrder(List<string> groups)
-    {
-        var original = _settings.MetricOrder.ToList();
-        var ordered = new List<string>(original.Count);
-        foreach (string group in groups)
-            foreach (string name in original)
-                if (Enum.TryParse<MetricKind>(name, out var kind) && MetricCatalog.Get(kind).Group == group)
-                    ordered.Add(name);
-        foreach (string name in original)
-            if (!ordered.Contains(name)) ordered.Add(name);
-        _settings.MetricOrder.Clear();
-        _settings.MetricOrder.AddRange(ordered);
     }
 
     // ───────────────────────── Накопители ─────────────────────────

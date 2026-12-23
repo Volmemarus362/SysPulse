@@ -8,7 +8,7 @@
 
 ## SysPulse 3.1
 
-- **Potato mode** in Quick Settings: a single switch keeps only FPS monitoring and settings, skipping CPU/GPU/RAM/disk polling. Turn it off to restore your previous metric selection.
+- **Potato mode** in Quick Settings: a lightweight profile that keeps FPS, CPU/GPU load and temperature, and disables RAM, disk, network and process polling. Turn it off to restore your previous metric selection.
 - **Control Center button** in the full widget header; the compact strip stays unchanged.
 - **Fully custom Control Center window** with its own draggable title bar, minimize, maximize and close controls instead of the standard Windows chrome.
 - **One native control center**: live overview, charts/history, processes, gaming sessions and reports, GPU/hardware fans with automatic fail-safe fan control, HID batteries, web panel/profiles and settings.

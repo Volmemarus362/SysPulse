@@ -157,9 +157,15 @@ public sealed class FpsTracker : IDisposable
         "GalaxyClient", "upc", "UbisoftConnect", "EADesktop", "EALauncher", "RiotClientServices", "RiotClientUx", "Riot Client",
         "XboxPcApp", "Playnite.DesktopApp", "Playnite.FullscreenApp", "MSIAfterburner", "RTSS", "HWiNFO64", "CapFrameX", "PresentMon",
         "LosslessScaling", "NVIDIA App", "NVIDIA GeForce Experience", "iCUE", "lghub", "RazerAppEngine", "ArmouryCrate", "Rainmeter", "LogonUI",
+        // Фоновые сервисы периферии и оболочки, которые тоже умеют рисовать кадры через PresentMon.
+        "HAPP", "RazerAppEngineService", "RazerCentral", "RazerCentralService", "Razer Synapse", "Razer Synapse 3",
+        "Razer Synapse Service Process", "Razer Cortex", "Razer Chroma", "Razer Axon", "HWiNFO", "RTSSHooksLoader64",
     };
 
     public static bool IsGameActivity(string? app) => !string.IsNullOrWhiteSpace(app) && !IsNonGame(app);
+
+    /// <summary>Служебное приложение/оверлей, а не игра: такие кадры не должны попадать в отчёты сессий.</summary>
+    public static bool IsNonGameActivity(string? app) => IsNonGame(app);
 
     /// <summary>Техническая метка «нет PresentMon.exe»: MonitorService по ней показывает понятную причину.</summary>
     public const string PresentMonMissing = "PresentMon.exe not found";
@@ -584,7 +590,11 @@ public sealed class FpsTracker : IDisposable
     {
         if (string.IsNullOrWhiteSpace(app)) return true;
         string name = CleanAppName(app);
-        return NonGameApps.Contains(name);
+        if (NonGameApps.Contains(name)) return true;
+        // Razer Synapse/App Engine и HAPP меняют имена между версиями — отсекаем всё их семейство.
+        return name.StartsWith("Razer", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("HAPP", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("HAPP ", StringComparison.OrdinalIgnoreCase);
     }
 
     public void Dispose()

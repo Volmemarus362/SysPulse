@@ -104,6 +104,8 @@ public sealed class AppSettings
     public double? CompactWidth { get; set; }
     public double? CompactHeight { get; set; }
     public List<string> MetricOrder { get; set; } = MetricCatalog.DefaultEnabledOrder.Select(k => k.ToString()).ToList();
+    /// <summary>Версия схемы порядка метрик. Старые настройки группируются по типу один раз; дальше порядок свободный.</summary>
+    public int MetricOrderVersion { get; set; } = 1;
     public List<string> DisabledMetrics { get; set; } = MetricCatalog.DefaultDisabled.ToList();
     public double BackgroundOpacity { get; set; } = 0.94;
     public bool ClickThrough { get; set; } = false;
@@ -230,6 +232,17 @@ public sealed class AppSettings
         foreach (var k in Enum.GetValues<MetricKind>())
         {
             if (!MetricOrder.Contains(k.ToString())) MetricOrder.Add(k.ToString());
+        }
+        if (MetricOrderVersion < 1)
+        {
+            // До v3.1 стрелки двигали аппаратные блоки целиком и оставляли новые метрики в хвосте.
+            // Один раз собираем типы рядом, сохраняя порядок типов и порядок строк внутри каждого типа.
+            var grouped = new List<string>(MetricOrder.Count);
+            foreach (var group in MetricOrder.Select(n => Enum.TryParse<MetricKind>(n, out var k) ? MetricCatalog.Get(k).Group : "").Where(g => g.Length > 0).Distinct())
+                grouped.AddRange(MetricOrder.Where(n => Enum.TryParse<MetricKind>(n, out var k) && MetricCatalog.Get(k).Group == group));
+            MetricOrder.Clear();
+            MetricOrder.AddRange(grouped);
+            MetricOrderVersion = 1;
         }
         // Порядок, выбранный пользователем стрелками, сохраняется как есть.
         // Новые показатели добавляются в конец; начальный порядок уже сгруппирован в MetricCatalog.

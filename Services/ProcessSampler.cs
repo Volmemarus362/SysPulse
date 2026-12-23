@@ -334,6 +334,15 @@ public sealed class ProcessSampler : IDisposable
                 merged.Add(g);
                 mergedByPid[g.Pid] = g;
             }
+            // PDH can report GPU engine instances for PID 4. If the CPU sample did not
+            // include it, the merged row has no image name; Windows still calls it System.
+            if (mergedByPid.TryGetValue(4, out var systemRow) && string.IsNullOrWhiteSpace(systemRow.Name))
+            {
+                systemRow = systemRow with { Name = "System", DisplayName = "System" };
+                mergedByPid[4] = systemRow;
+                int systemIndex = merged.FindIndex(static u => u.Pid == 4);
+                if (systemIndex >= 0) merged[systemIndex] = systemRow;
+            }
 
             merged.Sort(static (a, b) =>
             {
@@ -582,10 +591,15 @@ public sealed class ProcessSampler : IDisposable
     /// <summary>Same rule as Process.ProcessName: the file name without ".exe"; PID 4 has no image name.</summary>
     private static string ProcessName(in SystemProcessEntry info, int pid)
     {
+        // PID 4 is always the Windows System process, regardless of the image buffer quirks.
+        if (pid == 4) return "System";
         string name = info.ImageNameLength > 0 ? Marshal.PtrToStringUni(info.ImageNameBuffer, info.ImageNameLength / 2) : "";
         if (name.Length == 0) return pid == 4 ? "System" : pid.ToString(CultureInfo.InvariantCulture);
         name = name[(name.LastIndexOf('\\') + 1)..];
-        return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        // On some Windows 11 builds the kernel reports PID 4 with a non-empty image
+        // buffer that contains only a separator/NUL. It is still the System process.
+        return string.IsNullOrWhiteSpace(name) && pid == 4 ? "System" : name;
     }
 
     private const int SystemProcessInformation = 5;

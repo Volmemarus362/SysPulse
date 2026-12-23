@@ -334,6 +334,7 @@ public sealed class SessionAnalyzer
     public void AddFrame(double frameTimeMs, DateTime timestamp, string? appName)
     {
         if (!double.IsFinite(frameTimeMs) || frameTimeMs <= 0) return;
+        if (FpsTracker.IsNonGameActivity(appName)) return;
         var ts = ToUtc(timestamp);
         string app = NormalizeApp(appName);
         SessionReport? completed;
@@ -372,6 +373,7 @@ public sealed class SessionAnalyzer
     public void AddFpsSnapshot(DateTime timestamp, double fps, string? appName)
     {
         if (!double.IsFinite(fps) || fps <= 0) return;
+        if (FpsTracker.IsNonGameActivity(appName)) return;
         var ts = ToUtc(timestamp);
         string app = NormalizeApp(appName);
         SessionReport? completed;
@@ -864,6 +866,8 @@ public sealed class SessionAnalyzer
             foreach (var r in (stored?.Reports ?? throw new JsonException("no reports")).Where(r => r != null))
             {
                 r.AppName ??= "";
+                // Старые версии сохраняли в отчёты кадры обоев, браузеров и служб периферии — не показываем этот шум.
+                if (FpsTracker.IsNonGameActivity(r.AppName)) continue;
                 r.ThrottleReasons = (r.ThrottleReasons ?? new()).Where(t => t?.Reason != null && t.Reason.Any(char.IsLetter)).ToList();
                 r.Seconds = CompactSeconds((r.Seconds ?? new()).Where(x => x != null).ToList(), MaxStoredPoints);
                 r.TopStutterCulprits ??= new List<LocText>();

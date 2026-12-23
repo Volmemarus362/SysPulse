@@ -41,6 +41,7 @@ public partial class App : Application
     private (double? Left, double? Top)? _preGamePosition;
     private bool _helperAutoStarted;
     private WirelessBatteryService? _hidBatteries;
+    private readonly HashSet<int> _firewallAttemptedPorts = new();
     private DispatcherTimer? _hidTimer;
     private IReadOnlyList<WirelessBatteryInfo> _hidSnapshot = Array.Empty<WirelessBatteryInfo>();
     private bool _hidPaused;
@@ -275,7 +276,28 @@ public partial class App : Application
         _webPanel.DefaultTheme = _settings.WebPanelTheme;
         if (!_webPanel.IsRunning || _webPanel.Port != _settings.WebPanelPort || _webPanel.LanAccess != _settings.WebPanelLanAccess
             || _webPanel.AccessToken != _settings.WebPanelToken)
-            _webPanel.Start(_settings.WebPanelPort, _settings.WebPanelLanAccess, _settings.WebPanelTheme, _settings.WebPanelToken);
+        {
+            if (_webPanel.Start(_settings.WebPanelPort, _settings.WebPanelLanAccess, _settings.WebPanelTheme, _settings.WebPanelToken)
+                && _settings.WebPanelLanAccess)
+                EnsureLanFirewallRuleOnce(_webPanel.Port);
+        }
+    }
+
+    private void EnsureLanFirewallRuleOnce(int port)
+    {
+        lock (_firewallAttemptedPorts)
+        {
+            if (!_firewallAttemptedPorts.Add(port)) return;
+        }
+        _ = Task.Run(() =>
+        {
+            bool ok = LanFirewallService.EnsureRule(port);
+            if (!ok)
+                Dispatcher.BeginInvoke(new Action(() => _tray?.ShowBalloon(
+                    Loc.T("Веб-панель недоступна с телефона"),
+                    Loc.T("Windows Firewall блокирует входящее подключение. Разрешите SysPulse доступ к сети или запустите приложение от имени администратора и включите веб-панель ещё раз."),
+                    warning: true)));
+        });
     }
 
     private void StartInstanceListener(EventWaitHandle open, EventWaitHandle exit)
@@ -504,9 +526,12 @@ public partial class App : Application
                 _settings.PotatoSavedDisabledMetrics = _settings.DisabledMetrics.ToList();
                 _settings.PotatoSavedMetricOrder = _settings.MetricOrder.ToList();
             }
-            _settings.DisabledMetrics = Enum.GetNames<MetricKind>().Where(n => n != nameof(MetricKind.Fps)).ToList();
-            _settings.MetricOrder.Remove(nameof(MetricKind.Fps));
-            _settings.MetricOrder.Insert(0, nameof(MetricKind.Fps));
+            // В облегчённом режиме оставляем только живой FPS, загрузки и температуры ЦП/ГП.
+            var light = new[] { MetricKind.Fps, MetricKind.CpuLoad, MetricKind.CpuTemp, MetricKind.GpuLoad, MetricKind.GpuTemp };
+            _settings.DisabledMetrics = Enum.GetNames<MetricKind>().Where(n => !light.Any(k => k.ToString() == n)).ToList();
+            // Сохраняем выбранный пользователем порядок этих пяти метрик, остальные временно убираем.
+            _settings.MetricOrder = _settings.MetricOrder.Concat(Enum.GetNames<MetricKind>()).Distinct()
+                .Where(n => light.Any(k => k.ToString() == n)).ToList();
         }
         else if (_settings.PotatoSavedDisabledMetrics != null)
         {

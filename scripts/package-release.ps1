@@ -46,7 +46,7 @@ Write-Host "SysPulse ${version}: публикация self-contained win-x64..."
     -p:PublishReadyToRun=true -p:DebugType=none -p:DebugSymbols=false -o $publish -v q -nologo
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish завершился с кодом $LASTEXITCODE" }
 
-foreach ($doc in @('README.md','CHANGELOG.md','PRIVACY.md','SECURITY.md','THIRD-PARTY-NOTICES.md','RELEASE_NOTES.md')) {
+foreach ($doc in @('README.md','CHANGELOG.md','PRIVACY.md','SECURITY.md','THIRD-PARTY-NOTICES.md','RELEASE_NOTES.md','RISKS.md','CODE_SIGNING.md')) {
     $source = Join-Path $repo $doc
     if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination (Join-Path $publish $doc) -Force }
 }
@@ -69,7 +69,21 @@ Copy-Item -Path (Join-Path $publish '*') -Destination $dump -Recurse -Force
 $archive = Join-Path $dist "$folderName.zip"
 if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive -Force }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::CreateFromDirectory($stagingRoot, $archive, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+# Windows PowerShell 5.1 ZipFile writes backslash separators, which Explorer may show as empty.
+# tar.exe builds a portable ZIP with forward slashes and one top-level release folder.
+$tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+if (Test-Path -LiteralPath $tar -PathType Leaf) {
+    & $tar -a -cf $archive -C $stagingRoot $folderName
+    if ($LASTEXITCODE -ne 0) { throw "tar archive failed with exit code $LASTEXITCODE" }
+} else {
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($stagingRoot, $archive, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+}
+$checkZip = [System.IO.Compression.ZipFile]::OpenRead($archive)
+try {
+    if (@($checkZip.Entries | Where-Object { $_.FullName.Contains([char]92) }).Count -gt 0) {
+        throw 'Archive contains incompatible path separators'
+    }
+} finally { $checkZip.Dispose() }
 Remove-Item -LiteralPath $stagingRoot -Recurse -Force
 
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()

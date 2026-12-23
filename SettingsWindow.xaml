@@ -79,9 +79,9 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
-                        <StackPanel Orientation="Horizontal" Background="Transparent">
-                            <Border x:Name="Box" Width="20" Height="20" CornerRadius="6" Background="#0B1424" BorderBrush="#40546E" BorderThickness="1.5" VerticalAlignment="Center">
-                                <Path x:Name="Mark" Data="M 4.2,9.6 L 7.8,13.2 L 13.2,6.4" Stroke="#06121C" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed" />
+                        <StackPanel Orientation="Horizontal" Background="Transparent" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                            <Border x:Name="Box" Width="20" Height="20" CornerRadius="6" Background="#0B1424" BorderBrush="#40546E" BorderThickness="1.5" VerticalAlignment="Center" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                                <Path x:Name="Mark" Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" Data="M 4.2,9.6 L 7.8,13.2 L 13.2,6.4" Stroke="#06121C" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" SnapsToDevicePixels="True" Visibility="Collapsed" />
                             </Border>
                             <ContentPresenter Margin="10,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="False" />
                         </StackPanel>

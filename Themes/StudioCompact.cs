@@ -40,7 +40,7 @@ internal static class StudioCompact
 
     private static Metrics Read(AppSettings cfg)
     {
-        if (cfg.PotatoMode) return new Metrics { Fps = cfg.IsEnabled(MetricKind.Fps) };
+        if (cfg.PotatoMode) return new Metrics { Fps = cfg.IsEnabled(MetricKind.Fps), GpuLoad = true, GpuTemp = true, CpuLoad = true, CpuTemp = true };
         return new Metrics
         {
             Fps = cfg.IsEnabled(MetricKind.Fps),

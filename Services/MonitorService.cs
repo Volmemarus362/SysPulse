@@ -162,15 +162,7 @@ public sealed class MonitorService : IDisposable
         {
             if (PotatoMode)
             {
-                // Облегчённый контур: не опрашиваем CPU/RAM/GPU/диски/процессы, берём только готовые кадры помощника.
-                var light = new SensorSnapshot { Time = DateTime.Now, FpsStatus = "нужен помощник" };
-                var payload = _helper.Payload;
-                if (payload != null)
-                {
-                    var fresh = _helper.TakePending() ?? payload;
-                    ApplyFps(light, fresh, true, _frametimeHistory);
-                    if (light.FpsOk) light.FpsAppIcon = AppIconResolver.Resolve(fresh.FpsApp, fresh.FpsAppPath);
-                }
+                var light = BuildPotatoSnapshot();
                 Latest = light;
                 Updated?.Invoke(light);
                 return;
@@ -189,6 +181,64 @@ public sealed class MonitorService : IDisposable
     }
 
     public bool PotatoMode { get; set; }
+
+    /// <summary>
+    /// Режим картошки: только FPS, загрузка/температура ЦП и ГП. Без перечисления процессов, сети, дисков и RAM.
+    /// Помощник уже измеряет температуры и кадры для всех режимов, поэтому готовые данные просто переносим в снимок.
+    /// </summary>
+    private SensorSnapshot BuildPotatoSnapshot()
+    {
+        _tick++;
+        _cpu.Sample();
+        var s = new SensorSnapshot
+        {
+            Time = DateTime.Now,
+            CpuName = _hardware.CpuName,
+            CpuLoad = _cpu.Total,
+            CpuCores = Array.Empty<double>(),
+            CpuTempC = null,
+            CpuTempStatus = "нет датчика ЦП",
+            FpsOk = false,
+            FpsStatus = "помощник не запущен",
+        };
+
+        s.GpuHealth = _gpu.Health;
+        s.GpuRecovering = _gpu.IsRecovering;
+        s.GpuRecoveryAttempts = _gpu.RecoveryAttempts;
+        s.GpuLastSuccess = _gpu.LastSuccess;
+        s.GpuDriverVersion = _gpu.DriverVersion;
+        if (_gpu.TryRead(out var g))
+        {
+            s.GpuOk = true;
+            s.GpuVendor = "NVIDIA";
+            s.GpuName = string.IsNullOrWhiteSpace(g.Name) ? "NVIDIA GPU" : g.Name;
+            s.GpuStatus = new LocText("NVML · {0}", _gpu.DriverVersion);
+            s.GpuLoad = g.Load;
+            s.GpuTemp = g.TempC;
+            s.GpuTempSensorAvailable = g.TempC > 0;
+        }
+        else s.GpuStatus = _gpu.Status;
+
+        Array.Copy(_cpuHistory, 1, _cpuHistory, 0, HistoryLength - 1);
+        Array.Copy(_gpuHistory, 1, _gpuHistory, 0, HistoryLength - 1);
+        _cpuHistory[^1] = s.CpuLoad;
+        _gpuHistory[^1] = s.GpuOk ? s.GpuLoad : 0;
+        s.CpuHistory = (double[])_cpuHistory.Clone();
+        s.GpuHistory = (double[])_gpuHistory.Clone();
+
+        var hp = _helper.Payload;
+        if (hp != null)
+        {
+            if (hp.CpuTempC is > 0 and < 130) s.CpuTempC = hp.CpuTempC;
+            s.CpuTempStatus = s.CpuTempC.HasValue ? "Tctl/Tdie" : "нет датчика ЦП";
+            var fresh = _helper.TakePending();
+            _lastFpsPayload = fresh ?? _lastFpsPayload ?? hp;
+            ApplyFps(s, _lastFpsPayload, fresh != null, _frametimeHistory);
+            if (s.FpsOk) s.FpsAppIcon = AppIconResolver.Resolve(_lastFpsPayload.FpsApp, _lastFpsPayload.FpsAppPath);
+        }
+        else _lastFpsPayload = null;
+        return s;
+    }
 
     private SensorSnapshot BuildSnapshot()
     {

@@ -65,6 +65,13 @@ public sealed class ControlCenterWindow : Window
 
     private static void ApplyPalette(bool classic)
     {
+        // UI proposal B: Aurora Glass.
+        Bg = MultiGrad(0, "#071021", "#101631", "#191538", "#12132B");
+        Panel = Solid("#101B31"); Panel2 = Solid("#192744"); Stroke = Solid("#334A72");
+        Ink = Solid("#F7F8FF"); Muted = Solid("#A8B6D8"); Cyan = Solid("#A99BFF");
+        Good = Solid("#48E8C2"); Amber = Solid("#FFD166"); Bad = Solid("#FF7A9C");
+        return;
+#pragma warning disable CS0162
         if (classic)
         {
             var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
@@ -82,6 +89,30 @@ public sealed class ControlCenterWindow : Window
             Ink = Solid("#F1F5F9"); Muted = Solid("#93A9C2"); Cyan = Solid("#22D3EE");
             Good = Solid("#34D399"); Amber = Solid("#FBBF24"); Bad = Solid("#F87171");
         }
+#pragma warning restore CS0162
+    }
+
+    private static Color HexColor(string hex) => (Color)ColorConverter.ConvertFromString(hex);
+    private static LinearGradientBrush Grad(string a, string b, double angle = 0)
+    {
+        var g = new LinearGradientBrush(HexColor(a), HexColor(b), angle);
+        g.Freeze();
+        return g;
+    }
+    private static LinearGradientBrush MultiGrad(int angle, params string[] hexes)
+    {
+        var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        for (int i = 0; i < hexes.Length; i++) g.GradientStops.Add(new GradientStop(HexColor(hexes[i]), i / (double)(hexes.Length - 1)));
+        g.Freeze();
+        return g;
+    }
+    private static (string Label, string From, string To, string Border) AuroraFor(string key)
+    {
+        if (key is "cpu" or "ctemp") return ("#FFD18C", "#342A2A", "#1B2037", "#775C4A");
+        if (key is "ram") return ("#C6B5FF", "#292451", "#171D3B", "#5D519B");
+        if (key is "fps") return ("#6FF2D2", "#123C43", "#142238", "#286D75");
+        if (key is "driver" or "gclk" or "gpower" or "gfan") return ("#A9C7F5", "#1C2B4A", "#151D3A", "#3D5584");
+        return ("#82E2FF", "#153552", "#18213F", "#2D739A");
     }
 
     private readonly Dictionary<string, TextBlock> _values = new();
@@ -148,7 +179,7 @@ public sealed class ControlCenterWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        var head = new Border { Background = Solid("#0B1728"), BorderBrush = Stroke, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(24, 18, 24, 16) };
+        var head = new Border { Background = Grad("#0B142B", "#1C1640", 0), BorderBrush = Solid("#3B376B"), BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(24, 18, 24, 16) };
         head.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 2 && e.OriginalSource is not Button)
@@ -183,11 +214,11 @@ public sealed class ControlCenterWindow : Window
             SaveApply();
         };
         rightBar.Children.Add(_langCombo);
-        var version = new Border { Background = Solid("#103149"), CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 5, 12, 5), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "TELEMETRY SUITE", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Cyan } };
+        var version = new Border { Background = Grad("#7C5CFF", "#16A6B6", 15), CornerRadius = new CornerRadius(14), Padding = new Thickness(13, 5, 13, 5), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = "TELEMETRY SUITE", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brushes.White } };
         rightBar.Children.Add(version);
         Button Caption(string glyph, string tip, RoutedEventHandler click, Brush? hover = null)
         {
-            var b = new Button { Content = glyph, ToolTip = Loc.T(tip), Width = 32, Height = 30, Padding = new Thickness(0), Margin = new Thickness(8, 0, 0, 0), FontSize = 15, Foreground = Ink, Background = Solid("#122238"), BorderBrush = Stroke, BorderThickness = new Thickness(1), Template = ActionButtonTemplate, Cursor = System.Windows.Input.Cursors.Hand };
+            var b = new Button { Content = glyph, ToolTip = Loc.T(tip), Width = 32, Height = 30, Padding = new Thickness(0), Margin = new Thickness(8, 0, 0, 0), FontSize = 15, Foreground = Ink, Background = Solid("#1A2647"), BorderBrush = Solid("#40578A"), BorderThickness = new Thickness(1), Template = ActionButtonTemplate, Cursor = System.Windows.Input.Cursors.Hand };
             b.Click += (_, e) => { click(b, e); e.Handled = true; };
             return b;
         }
@@ -207,7 +238,7 @@ public sealed class ControlCenterWindow : Window
         var body = new Grid { Margin = new Thickness(18, 12, 18, 16) };
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var navBorder = new Border { Background = Panel, BorderBrush = Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(8, 5, 4, 5), HorizontalAlignment = HorizontalAlignment.Left, Child = _nav };
+        var navBorder = new Border { Background = Solid("#111B33"), BorderBrush = Solid("#303F69"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(19), Padding = new Thickness(10, 5, 7, 5), HorizontalAlignment = HorizontalAlignment.Left, Child = _nav };
         Grid.SetRow(navBorder, 0);
         body.Children.Add(navBorder);
         _host.Margin = new Thickness(0, 10, 0, 0);
@@ -353,9 +384,9 @@ public sealed class ControlCenterWindow : Window
         for (int i = 0; i < _pages.Count; i++)
         {
             _pages[i].Btn.Tag = i == index ? "active" : "";
-            _pages[i].Btn.Background = i == index ? Solid("#12384D") : Brushes.Transparent;
+            _pages[i].Btn.Background = i == index ? Grad("#7C5CFF", "#169EAF", 0) : Brushes.Transparent;
             _pages[i].Btn.Foreground = i == index ? Ink : Muted;
-            _pages[i].Btn.BorderBrush = i == index ? Solid("#1C6B83") : Brushes.Transparent;
+            _pages[i].Btn.BorderBrush = Brushes.Transparent;
         }
         _host.Content = _pages[index].Page;
         if (index == SettingsTabIndex && SettingsView != null) SettingsView.RefreshFromModel();
@@ -409,12 +440,17 @@ public sealed class ControlCenterWindow : Window
 
     private FrameworkElement MetricCard(string key, string title)
     {
+        var (labelHex, fromHex, toHex, borderHex) = AuroraFor(key);
+        var labelBrush = Solid(labelHex);
         var sp = new StackPanel();
-        sp.Children.Add(new TextBlock { Text = Upper(title), FontSize = 10.5, Foreground = Muted, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = Loc.T(title) });
+        var heading = new StackPanel { Orientation = Orientation.Horizontal };
+        heading.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = labelBrush, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center });
+        heading.Children.Add(new TextBlock { Text = Upper(title), FontSize = 10.5, Foreground = labelBrush, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = Loc.T(title) });
+        sp.Children.Add(heading);
         var val = new TextBlock { Text = "—", FontSize = 29, FontWeight = FontWeights.Bold, Foreground = Ink, Margin = new Thickness(0, 7, 0, 2), FontFamily = new FontFamily("Bahnschrift, Segoe UI") };
         _values[key] = val;
         sp.Children.Add(Shrink(val));
-        var card = new Border { Background = Panel, BorderBrush = Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(16, 13, 16, 13), Margin = new Thickness(0, 0, 10, 10), Child = sp };
+        var card = new Border { Background = Grad(fromHex, toHex, 22), BorderBrush = Solid(borderHex), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(18), Padding = new Thickness(17, 13, 16, 13), Margin = new Thickness(0, 0, 10, 10), Child = sp };
         return card;
     }
 
@@ -934,6 +970,14 @@ public sealed class ControlCenterWindow : Window
     {
         var panel = new StackPanel();
         panel.Children.Add(PageTitle("Вентиляторы и охлаждение", "Автоопределение каналов и безопасное управление: видеокарта — через NVML, плата и процессор — через LibreHardwareMonitor помощника. «Авто» всегда возвращает управление прошивке."));
+        var risk = Card(new StackPanel());
+        risk.Background = Solid("#211B13");
+        risk.BorderBrush = Amber;
+        risk.BorderThickness = new Thickness(1.5);
+        var rsp = (StackPanel)risk.Child;
+        rsp.Children.Add(new TextBlock { Text = Loc.T("ВНИМАНИЕ: УПРАВЛЕНИЕ ВЕНТИЛЯТОРАМИ — НА ВАШ РИСК"), Foreground = Amber, FontSize = 13, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap });
+        rsp.Children.Add(new TextBlock { Text = Loc.T("Изменение оборотов может привести к перегреву, шуму, нестабильной работе, ускоренному износу или повреждению оборудования. Не запускайте одновременно MSI Afterburner, FanControl и другие программы ручного управления теми же кулерами. При сбое верните режим «Авто». Ответственность за выбранные режимы и возможные последствия лежит на пользователе."), Foreground = Ink, FontSize = 13, TextWrapping = TextWrapping.Wrap, LineHeight = 21, Margin = new Thickness(0, 8, 0, 0) });
+        panel.Children.Add(risk);
         var info = Card(new StackPanel());
         var isp = (StackPanel)info.Child;
         isp.Children.Add(Section("ДОСТУПНОЕ ОБОРУДОВАНИЕ"));
@@ -1029,7 +1073,6 @@ public sealed class ControlCenterWindow : Window
             }))));
         hsp.Children.Add(Note("Заданные здесь обороты действуют, пока открыт Центр управления: при закрытии окна SysPulse возвращает каналы прошивке. Он не перехватывает каналы при запуске и не трогает чужие настройки, а датчики без управления показывает без ползунка."));
         panel.Children.Add(hw);
-        panel.Children.Add(new TextBlock { Text = Loc.T("Важно: управление кулером меняет реальные обороты. На некоторых картах 0 об/мин в простое — штатный режим. Для вентиляторов платы и процессора нужны права администратора и поддержка контроллера в LibreHardwareMonitor. Настройки BIOS и программ вроде MSI Afterburner SysPulse не перезаписывает."), Foreground = Amber, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 4, 4, 0) });
         return Scroll(panel);
     }
 
@@ -1672,10 +1715,10 @@ public sealed class ControlCenterWindow : Window
         var panel = new StackPanel();
         panel.Children.Add(PageTitle("Быстрые настройки", "Применяются сразу и сохраняются. Полный набор параметров — на вкладке «Настройки»."));
         var potato = new StackPanel();
-        var potatoToggle = Toggle("Режим картошки · только FPS и настройки", () => _settings.PotatoMode, v => _settings.PotatoMode = v);
+        var potatoToggle = Toggle("Режим картошки · FPS, ЦП, ГП и температуры", () => _settings.PotatoMode, v => _settings.PotatoMode = v);
         potatoToggle.FontWeight = FontWeights.SemiBold;
         potato.Children.Add(potatoToggle);
-        potato.Children.Add(new TextBlock { Text = Loc.T("Не опрашивает датчики ЦП, ГП, ОЗУ и диски. При выключении возвращается ваш обычный набор показателей."), FontSize = 12, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+        potato.Children.Add(new TextBlock { Text = Loc.T("Отключены датчики ОЗУ, дисков, сети и процессов. Используются только FPS, загрузка и температура ЦП/ГП. При выключении возвращается обычный набор показателей."), FontSize = 12, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
         panel.Children.Add(Card(potato));
         panel.Children.Add(BuildUpdatesCard());
 
@@ -1957,7 +2000,7 @@ public sealed class ControlCenterWindow : Window
         sp.Children.Add(new TextBlock { Text = Loc.T(subtitle), FontSize = 12, Foreground = Muted, Margin = Th(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
         return sp;
     }
-    private static Border Card(UIElement child) => new() { Background = Panel, BorderBrush = Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = Th(18, 15, 18, 15), Margin = Th(0, 0, 0, 12), Child = child };
+    private static Border Card(UIElement child) => new() { Background = Grad("#121D36", "#181C3B", 20), BorderBrush = Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(18), Padding = Th(18, 15, 18, 15), Margin = Th(0, 0, 0, 12), Child = child };
     private static Border EmptyCard(string text) => new() { Background = Panel, BorderBrush = Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(18), Child = new TextBlock { Text = Loc.T(text), Foreground = Muted, TextWrapping = TextWrapping.Wrap } };
     private static TextBlock Section(string text) => new() { Text = Loc.T(text), FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = Cyan, TextWrapping = TextWrapping.Wrap, Margin = Th(0, 0, 0, 10) };
     private static TextBlock SubSection(string text) => new() { Text = Loc.T(text), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Ink, TextWrapping = TextWrapping.Wrap, Margin = Th(0, 12, 0, 4) };
@@ -2112,10 +2155,10 @@ public sealed class ControlCenterWindow : Window
   <Setter Property='Template'>
     <Setter.Value>
       <ControlTemplate TargetType='CheckBox'>
-        <Grid Background='Transparent'>
+        <Grid Background='Transparent' SnapsToDevicePixels='True' UseLayoutRounding='True'>
           <Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>
-          <Border x:Name='Box' Width='20' Height='20' CornerRadius='6' Background='#0A1626' BorderBrush='#2B506E' BorderThickness='1.5' VerticalAlignment='Center'>
-            <Path x:Name='Mark' Data='M 4.2,9.6 L 7.8,13.2 L 13.2,6.4' Stroke='#06121C' StrokeThickness='2.1' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' Visibility='Collapsed'/>
+          <Border x:Name='Box' Width='20' Height='20' CornerRadius='6' Background='#0A1626' BorderBrush='#2B506E' BorderThickness='1.5' VerticalAlignment='Center' SnapsToDevicePixels='True' UseLayoutRounding='True'>
+            <Path x:Name='Mark' Width='11' Height='11' HorizontalAlignment='Center' VerticalAlignment='Center' Stretch='Uniform' Data='M 4.2,9.6 L 7.8,13.2 L 13.2,6.4' Stroke='#06121C' StrokeThickness='2.1' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' SnapsToDevicePixels='True' Visibility='Collapsed'/>
           </Border>
           <ContentPresenter Grid.Column='1' Margin='10,0,0,0' VerticalAlignment='Center' RecognizesAccessKey='False'/>
         </Grid>
@@ -2243,7 +2286,7 @@ public sealed class ControlCenterWindow : Window
   </Border>
   <ControlTemplate.Triggers>
     <Trigger Property='IsMouseOver' Value='True'>
-      <Setter TargetName='Bd' Property='BorderBrush' Value='#22D3EE'/>
+      <Setter TargetName='Bd' Property='BorderBrush' Value='#A99BFF'/>
       <Setter TargetName='Shade' Property='Background' Value='#14FFFFFF'/>
     </Trigger>
     <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Bd' Property='BorderBrush' Value='#7DD3FC'/></Trigger>
@@ -2261,8 +2304,8 @@ public sealed class ControlCenterWindow : Window
     <ContentPresenter VerticalAlignment='Center' HorizontalAlignment='{{TemplateBinding HorizontalContentAlignment}}' RecognizesAccessKey='True'/>
   </Border>
   <ControlTemplate.Triggers>
-    <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bd' Property='Background' Value='#10283D'/></Trigger>
-    <Trigger Property='IsPressed' Value='True'><Setter TargetName='Bd' Property='Background' Value='#16425A'/></Trigger>
+    <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bd' Property='Background' Value='#22305A'/></Trigger>
+    <Trigger Property='IsPressed' Value='True'><Setter TargetName='Bd' Property='Background' Value='#2C3C6E'/></Trigger>
   </ControlTemplate.Triggers>
 </ControlTemplate>");
     }
