@@ -17,10 +17,10 @@ internal interface IFanHardware
 
 internal readonly record struct FanThermals(double? CpuC, double? GpuC, double? MaxC);
 
-internal readonly record struct FanApplyResult(bool Ok, string Error)
+internal readonly record struct FanApplyResult(bool Ok, LocText Error)
 {
-    public static FanApplyResult Success => new(true, "");
-    public static FanApplyResult Fail(string error) => new(false, error);
+    public static FanApplyResult Success => new(true, LocText.Empty);
+    public static FanApplyResult Fail(LocText error) => new(false, error);
 }
 
 /// <summary>
@@ -180,8 +180,10 @@ internal sealed class FanHardwareController
                 if (!double.IsFinite(t.Percent) || t.Percent < 0 || t.Percent > 100)
                     return FanApplyResult.Fail("процент должен быть числом 0..100");
                 if (!_byId.TryGetValue(t.Channel, out var b) || b.Control == null)
-                    return FanApplyResult.Fail("неизвестный или недоступный канал: " + t.Channel);
-                double clamped = Math.Clamp(t.Percent, b.Info.MinPercent, b.Info.MaxPercent);
+                    return FanApplyResult.Fail(new LocText("неизвестный или недоступный канал: {0}", t.Channel));
+                // Нижний предел держит сам помощник: интерфейс — не единственная программа, которая может открыть канал.
+                double lo = Math.Min(Math.Max(b.Info.MinPercent, FanProtocol.MinimumManualPercent), b.Info.MaxPercent);
+                double clamped = Math.Clamp(t.Percent, lo, b.Info.MaxPercent);
                 resolved.Add((b, clamped));
             }
 
@@ -199,7 +201,7 @@ internal sealed class FanHardwareController
                     _log("FAN SetSoftware error: " + ex);
                     // Любая ошибка применения — немедленно возвращаем все каналы в Auto.
                     RestoreAllLocked("apply-error", safety: true);
-                    return FanApplyResult.Fail("ошибка применения: " + ex.Message);
+                    return FanApplyResult.Fail(new LocText("ошибка применения: {0}", ex.Message));
                 }
             }
             return FanApplyResult.Success;
@@ -215,11 +217,11 @@ internal sealed class FanHardwareController
             {
                 RestoreAllLocked("explicit-auto", safety: false);
                 return _restorePending
-                    ? FanApplyResult.Fail("не удалось вернуть часть каналов в Auto: " + _lastRestoreError)
+                    ? FanApplyResult.Fail(new LocText("не удалось вернуть часть каналов в Auto: {0}", _lastRestoreError))
                     : FanApplyResult.Success;
             }
             if (!_byId.TryGetValue(channel, out var b) || b.Control == null)
-                return FanApplyResult.Fail("неизвестный или недоступный канал: " + channel);
+                return FanApplyResult.Fail(new LocText("неизвестный или недоступный канал: {0}", channel));
             try
             {
                 b.Control.SetDefault();
@@ -230,7 +232,7 @@ internal sealed class FanHardwareController
             catch (Exception ex)
             {
                 _log("FAN SetDefault error (" + channel + "): " + ex);
-                return FanApplyResult.Fail("ошибка возврата в Auto: " + ex.Message);
+                return FanApplyResult.Fail(new LocText("ошибка возврата в Auto: {0}", ex.Message));
             }
         }
     }

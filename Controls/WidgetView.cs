@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -34,6 +35,7 @@ public sealed class WidgetView : FrameworkElement
     public event Action? RightClicked;
     public event Action? ToggleCompactRequested;
     public event Action? HideTongueRequested;
+    public event Action? OpenControlCenterRequested;
     public event Action<int>? ZoomStepRequested;
     internal event Action<Native.RECT>? ResizeRectRequested;
     public event Action? ResizeCompleted;
@@ -45,6 +47,7 @@ public sealed class WidgetView : FrameworkElement
     public double LastScaleY { get; private set; } = 1.0;
     private double _viewOffsetX;
     private double _viewOffsetY;
+    private bool _renderFaultReported;
 
     // Ручной режим позволяет свободно тянуть окно в любую сторону, как обычное окно Windows.
     private const double MinManualWidth = 140;
@@ -105,8 +108,8 @@ public sealed class WidgetView : FrameworkElement
             {
                 if (_settings.Compact)
                 {
-                    mw = Math.Clamp(mw, 340, 660);
-                    mh = Math.Clamp(mh, 40, 60);
+                    mw = Math.Clamp(mw, 340, WidgetTheme.CompactWidth);
+                    mh = Math.Clamp(mh, 40, WidgetTheme.CompactHeight);
                 }
                 return new Size(Math.Round(Math.Max(1, mw)), Math.Round(Math.Max(1, mh)));
             }
@@ -162,7 +165,17 @@ public sealed class WidgetView : FrameworkElement
             {
                 _viewOffsetX = 0;
                 _viewOffsetY = 0;
-                _theme.Render(dc, ActualWidth, ActualHeight, _snapshot, _settings, ppd);
+                try { _theme.Render(dc, ActualWidth, ActualHeight, _snapshot, _settings, ppd); }
+                catch (Exception ex)
+                {
+                    // Исключение из OnRender заставляет WPF перерисовывать окно без остановки,
+                    // поэтому об ошибке темы сообщаем один раз через общий обработчик.
+                    if (!_renderFaultReported)
+                    {
+                        _renderFaultReported = true;
+                        Dispatcher.BeginInvoke(new Action(() => ExceptionDispatchInfo.Throw(ex)));
+                    }
+                }
                 LastToggleRect = _theme.ToggleButtonBounds(_snapshot, _settings, ppd);
                 LastRenderScale = 1.0;
                 LastScaleX = 1.0;
@@ -347,6 +360,13 @@ public sealed class WidgetView : FrameworkElement
             e.Handled = true;
             return;
         }
+        var center = _theme.CenterButtonBounds(_snapshot, _settings, ppd);
+        if (center.HasValue && ToViewRect(center.Value).Contains(pos))
+        {
+            OpenControlCenterRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
         _dragHwnd = new System.Windows.Interop.WindowInteropHelper(win).Handle;
         if (_dragHwnd == IntPtr.Zero) return;
         var edges = EdgesAt(pos);
@@ -384,7 +404,10 @@ public sealed class WidgetView : FrameworkElement
             // поэтому при сужении ширины минимально допустимая высота пересчитывается.
             var dpi = VisualTreeHelper.GetDpi(this);
             int minW = (int)Math.Ceiling(MinimumWindowWidth() * dpi.DpiScaleX);
-            const int maxW = 4000, maxH = 3000;
+            // Дальше предела полоски MeasureOverride окно не растянет: без ограничения оно бы просто уезжало за курсором.
+            bool strip = IsFluid && _settings.Compact;
+            int maxW = strip ? (int)Math.Round(WidgetTheme.CompactWidth * dpi.DpiScaleX) : 4000;
+            int maxH = strip ? (int)Math.Round(WidgetTheme.CompactHeight * dpi.DpiScaleY) : 3000;
             int left = r.Left, top = r.Top, right = r.Right, bottom = r.Bottom;
             if (_resizeEdges.HasFlag(ResizeEdges.Left)) left = Math.Clamp(r.Left + dx, r.Right - maxW, r.Right - minW);
             if (_resizeEdges.HasFlag(ResizeEdges.Right)) right = Math.Clamp(r.Right + dx, r.Left + minW, r.Left + maxW);
@@ -432,7 +455,8 @@ public sealed class WidgetView : FrameworkElement
         double ppd = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         var hide = _theme.HideButtonBounds(_snapshot, _settings, ppd);
         var toggle = _theme.ToggleButtonBounds(_snapshot, _settings, ppd);
-        if ((hide.HasValue && ToViewRect(hide.Value).Contains(pos)) || (toggle.HasValue && ToViewRect(toggle.Value).Contains(pos)))
+        var center = _theme.CenterButtonBounds(_snapshot, _settings, ppd);
+        if ((hide.HasValue && ToViewRect(hide.Value).Contains(pos)) || (toggle.HasValue && ToViewRect(toggle.Value).Contains(pos)) || (center.HasValue && ToViewRect(center.Value).Contains(pos)))
         {
             Cursor = Cursors.Hand;
             return;

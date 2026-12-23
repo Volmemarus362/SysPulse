@@ -79,7 +79,7 @@ public sealed class FanDeviceInfo
     /// <summary>true — канал реально доступен и поддерживает программное управление (есть IControl).</summary>
     public bool Available { get; set; }
     public bool SupportsSoftwareControl { get; set; }
-    public string UnavailableReason { get; set; } = "";
+    public LocText UnavailableReason { get; set; }
 
     public double MinPercent { get; set; }
     public double MaxPercent { get; set; }
@@ -99,7 +99,7 @@ public sealed class FanDeviceInfo
     /// </summary>
     public string Mode { get; set; } = "unavailable";
 
-    public string LastError { get; set; } = "";
+    public LocText LastError { get; set; }
 }
 
 /// <summary>Снимок состояния подсистемы вентиляторов для UI. Неизменяемый после публикации.</summary>
@@ -112,7 +112,7 @@ public sealed class FanStateSnapshot
     public bool HelperRunning { get; init; }
     /// <summary>"available" | "partial" | "unavailable".</summary>
     public string Availability { get; init; } = FanAvailability.Unavailable;
-    public string StatusText { get; init; } = "";
+    public LocText StatusText { get; init; }
     public FanMode Mode { get; init; } = FanMode.Auto;
     public IReadOnlyList<FanDeviceInfo> Devices { get; init; } = Array.Empty<FanDeviceInfo>();
     public double? CpuTempC { get; init; }
@@ -120,10 +120,35 @@ public sealed class FanStateSnapshot
     public double? MaxTempC { get; init; }
     public double OverheatLimitC { get; init; } = FanProtocol.OverheatLimitC;
     public bool Overheat { get; init; }
-    /// <summary>Причина последнего аварийного возврата в Auto (пусто — не было).</summary>
+    /// <summary>Код причины последнего аварийного возврата в Auto (пусто — не было); текст — <see cref="FanSafety.Describe"/>.</summary>
     public string LastSafetyReason { get; init; } = "";
     public DateTimeOffset? LastSafetyAt { get; init; }
-    public string Error { get; init; } = "";
+    public LocText Error { get; init; }
+}
+
+/// <summary>Коды аварийного возврата вентиляторов в Auto и их объяснения для пользователя.</summary>
+public static class FanSafety
+{
+    public const string Overheat = "overheat";
+    public const string NoTemperature = "no-temperature";
+    public const string ApplyError = "apply-error";
+    public const string HeartbeatTimeout = "heartbeat-timeout";
+    public const string HelperDisconnected = "helper-disconnected";
+    public const string ConnectionLost = "connection-lost";
+    public const string Reconnect = "reconnect";
+
+    public static LocText Describe(string? code) => code switch
+    {
+        Overheat => "перегрев",
+        NoTemperature => "нет данных о температуре",
+        ApplyError => "ошибка применения",
+        HeartbeatTimeout => "SysPulse перестал отвечать помощнику",
+        HelperDisconnected => "помощник отключился",
+        ConnectionLost or "client-disconnected" or "no-client" => "связь с помощником прервалась",
+        Reconnect => "переподключение к помощнику",
+        "helper-exit" or "process-exit" => "помощник завершил работу",
+        _ => "внутренняя ошибка помощника",
+    };
 }
 
 public static class FanAvailability
@@ -134,7 +159,7 @@ public static class FanAvailability
 }
 
 /// <summary>Результат операции управления вентиляторами.</summary>
-public sealed record FanOperationResult(bool Ok, string Message, FanStateSnapshot Snapshot)
+public sealed record FanOperationResult(bool Ok, LocText Message, FanStateSnapshot Snapshot)
 {
     /// <summary>Фактически применённый процент (после ограничения диапазоном канала), если применимо.</summary>
     public double? AppliedPercent { get; init; }

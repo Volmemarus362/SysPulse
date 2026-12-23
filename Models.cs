@@ -20,6 +20,8 @@ public enum MetricKind
     SsdTemp,
     SsdLoad,
     MoboTemp,
+    Network,
+    Ping,
 }
 
 public sealed record MetricInfo(MetricKind Kind, string Title, string Description, string Group, string Badge);
@@ -35,13 +37,15 @@ public static class MetricCatalog
         new(MetricKind.GpuPower, "Питание ГП",               "Текущее энергопотребление видеокарты",         "gpu",     "W"),
         new(MetricKind.CpuLoad,  "Загрузка ЦП",              "Суммарная загрузка процессора",                "cpu",     "CPU"),
         new(MetricKind.CpuTemp,  "Температура ЦП",           "Температура процессора: пакет (Tctl/Tdie)",     "cpu",     "CPU"),
-        new(MetricKind.CpuCores, "Загрузка по ядрам",        "Мини-диаграммы для каждого из 16 потоков",     "cpu",     "CORE"),
+        new(MetricKind.CpuCores, "Загрузка по ядрам",        "Мини-диаграммы для каждого потока процессора", "cpu",     "CORE"),
         new(MetricKind.RamUsage, "Загрузка ОЗУ",             "Занято и всего оперативной памяти",            "ram",     "RAM"),
         new(MetricKind.RamSpeed, "Скорость ОЗУ",             "Частота и конфигурация модулей памяти",        "ram",     "RAM"),
         new(MetricKind.Fps,      "FPS в игре",               "Кадры в секунду активной игры",                "fps",     "FPS"),
         new(MetricKind.SsdTemp,  "Температура SSD",          "Температура каждого накопителя",               "storage", "SSD"),
         new(MetricKind.SsdLoad,  "Загрузка SSD",             "Активность каждого накопителя в процентах",    "storage", "SSD"),
         new(MetricKind.MoboTemp, "Температура мат. платы",   "Датчик материнской платы",                     "board",   "MB"),
+        new(MetricKind.Network,  "Сеть · приём / отдача",    "Текущая скорость загрузки и отдачи в Мбит/с",  "network", "NET"),
+        new(MetricKind.Ping,     "Пинг и потери пакетов",    "Задержка, джиттер и % потерь до сервера",      "network", "PING"),
     };
 
     private static readonly Dictionary<MetricKind, MetricInfo> Map = All.ToDictionary(m => m.Kind);
@@ -54,9 +58,11 @@ public static class MetricCatalog
         MetricKind.CpuLoad, MetricKind.CpuTemp, MetricKind.CpuCores,
         MetricKind.RamUsage, MetricKind.RamSpeed, MetricKind.Fps,
         MetricKind.SsdTemp, MetricKind.SsdLoad, MetricKind.MoboTemp,
+        MetricKind.Network, MetricKind.Ping,
     };
 
-    public static readonly string[] DefaultDisabled = { nameof(MetricKind.GpuMemory), nameof(MetricKind.GpuPower) };
+    // Пинг выключен вместе с самим измерением: оно отправляет пакеты в сеть и включается только пользователем.
+    public static readonly string[] DefaultDisabled = { nameof(MetricKind.GpuMemory), nameof(MetricKind.GpuPower), nameof(MetricKind.Ping) };
 }
 
 public sealed class AppSettings
@@ -76,7 +82,7 @@ public sealed class AppSettings
     public double Scale { get; set; } = 1.0;
     /// <summary>Компактный режим: только шапка SysPulse и показатели FPS / GPU / CPU.</summary>
     public bool Compact { get; set; } = false;
-    /// <summary>Язык интерфейса: ru, en или zh.</summary>
+    /// <summary>Язык интерфейса — один из <see cref="Loc.Languages"/>.</summary>
     public string Language { get; set; } = "ru";
     /// <summary>Индексы накопителей, скрытых пользователем (пустой список — показывать все).</summary>
     public List<int> HiddenDisks { get; set; } = new();
@@ -103,6 +109,10 @@ public sealed class AppSettings
     public bool ClickThrough { get; set; } = false;
     public bool Topmost { get; set; } = true;
     public bool AutoStart { get; set; } = false;
+    /// <summary>Режим картошки: виджет показывает только FPS; обычный набор метрик сохраняется до выключения.</summary>
+    public bool PotatoMode { get; set; } = false;
+    public List<string>? PotatoSavedDisabledMetrics { get; set; }
+    public List<string>? PotatoSavedMetricOrder { get; set; }
     /// <summary>Показывать часы в шапке виджета.</summary>
     public bool ShowClock { get; set; } = true;
     /// <summary>Показывать заряд беспроводной мыши/клавиатуры в заголовке и компактной полосе.</summary>
@@ -124,7 +134,54 @@ public sealed class AppSettings
     public int FanHysteresisC { get; set; } = 3;
     public int FanMaxTempC { get; set; } = 80;
     public bool FanApplyOnStart { get; set; } = false;
+    /// <summary>Источник температуры для кривой вентиляторов: gpu | gpu_hotspot | cpu | max_cpu_gpu.</summary>
+    public string FanTempSource { get; set; } = "gpu";
+    /// <summary>Пользовательские точки кривой вентиляторов (°C -> %).</summary>
+    public List<FanCurvePointDto> CustomFanCurve { get; set; } = DefaultCustomFanCurve();
+
+    // Сеть и пинг (по умолчанию выключено — opt-in, чтобы не слать ICMP без согласия)
+    public string PingTargetHost { get; set; } = "1.1.1.1";
+    public bool PingEnabled { get; set; } = false;
+
+    // Умные алерты безопасности и батареи (opt-in)
+    public bool AlertsEnabled { get; set; } = false;
+    public int AlertBatteryPercent { get; set; } = 15;
+    public int AlertGpuTempC { get; set; } = 85;
+    public int AlertGpuHotspotC { get; set; } = 98;
+    public int AlertCpuTempC { get; set; } = 90;
+    public int AlertSsdTempC { get; set; } = 70;
+    public bool AlertFanZeroRpm { get; set; } = true;
+    public bool AlertSound { get; set; } = false;
+
+    // Web SensorPanel (телефон / мини-экран / OBS): по умолчанию только localhost + PIN-токен для LAN
+    public bool WebPanelEnabled { get; set; } = false;
+    public int WebPanelPort { get; set; } = 9845;
+    public bool WebPanelLanAccess { get; set; } = false;
+    public string WebPanelToken { get; set; } = "";
+    public string WebPanelTheme { get; set; } = "horizon";
+
+    // Мини-полоска на панели задач Windows
+    public bool TaskbarStripEnabled { get; set; } = false;
+
+    // Авто-профили под игры (opt-in)
+    public bool GameProfilesEnabled { get; set; } = false;
+    public bool AutoGameCompact { get; set; } = false;
+    public bool AutoGameClickThrough { get; set; } = false;
+    public string AutoGameFanMode { get; set; } = "";
+    public string AutoGamePowerPlan { get; set; } = "";
+    public List<GameProfileConfig> GameProfiles { get; set; } = new();
+
+
     public string LastCsvDirectory { get; set; } = "";
+
+    public static List<FanCurvePointDto> DefaultCustomFanCurve() => new()
+    {
+        new() { TempC = 35, Percent = 25 },
+        new() { TempC = 50, Percent = 42 },
+        new() { TempC = 65, Percent = 64 },
+        new() { TempC = 75, Percent = 84 },
+        new() { TempC = 83, Percent = 100 },
+    };
 
     public bool IsEnabled(MetricKind kind) => !DisabledMetrics.Contains(kind.ToString());
 
@@ -167,29 +224,64 @@ public sealed class AppSettings
         CompactHeight = ClampSize(CompactHeight, 40, 60);
         var valid = new HashSet<string>(Enum.GetNames<MetricKind>());
         MetricOrder = (MetricOrder ?? new List<string>()).Where(valid.Contains).Distinct().ToList();
+        DisabledMetrics = (DisabledMetrics ?? new List<string>()).Where(valid.Contains).Distinct().ToList();
+        // Настройки прежней версии ещё не знают о пинге: пока измерение выключено, его плитка была бы всегда пустой.
+        if (!PingEnabled && !MetricOrder.Contains(nameof(MetricKind.Ping))) SetEnabled(MetricKind.Ping, false);
         foreach (var k in Enum.GetValues<MetricKind>())
         {
             if (!MetricOrder.Contains(k.ToString())) MetricOrder.Add(k.ToString());
         }
         // Порядок, выбранный пользователем стрелками, сохраняется как есть.
         // Новые показатели добавляются в конец; начальный порядок уже сгруппирован в MetricCatalog.
-        DisabledMetrics = (DisabledMetrics ?? new List<string>()).Where(valid.Contains).Distinct().ToList();
-        if (BackgroundOpacity is < 0.35 or > 1.0) BackgroundOpacity = 0.94;
+        if (!double.IsFinite(BackgroundOpacity) || BackgroundOpacity is < 0.35 or > 1.0) BackgroundOpacity = 0.94;
         if (TrayIconMode is not ("default" or "gpu_temp" or "cpu_temp" or "ram")) TrayIconMode = "gpu_temp";
-        if (string.IsNullOrWhiteSpace(HotkeySettings)) HotkeySettings = "Ctrl+Alt+S";
-        if (string.IsNullOrWhiteSpace(HotkeyClickThrough)) HotkeyClickThrough = "Ctrl+Alt+L";
-        HotkeyToggleCompact = string.IsNullOrWhiteSpace(HotkeyToggleCompact) ? "Ctrl+Alt+H" : HotkeyToggleCompact.Trim();
-        HotkeySettings = HotkeySettings.Trim(); HotkeyClickThrough = HotkeyClickThrough.Trim();
+        if (UiStyle is not ("studio" or "classic")) UiStyle = "studio";
+        HotkeySettings = ValidHotkey(HotkeySettings, "Ctrl+Alt+S");
+        HotkeyClickThrough = ValidHotkey(HotkeyClickThrough, "Ctrl+Alt+L");
+        HotkeyToggleCompact = ValidHotkey(HotkeyToggleCompact, "Ctrl+Alt+H");
         HistoryMinutes = Math.Clamp(HistoryMinutes <= 0 ? 30 : HistoryMinutes, 1, 720);
-            TopProcessCount = Math.Clamp(TopProcessCount <= 0 ? 8 : TopProcessCount, 1, 20);
-        if (FanMode is not ("auto" or "manual" or "quiet" or "game" or "max")) FanMode = "auto";
+        TopProcessCount = Math.Clamp(TopProcessCount <= 0 ? 8 : TopProcessCount, 1, 20);
+        if (FanMode is not ("auto" or "manual" or "quiet" or "game" or "max" or "custom")) FanMode = "auto";
         FanManualPercent = Math.Clamp(FanManualPercent, 0, 100);
         FanHysteresisC = Math.Clamp(FanHysteresisC, 0, 15);
         FanMaxTempC = Math.Clamp(FanMaxTempC <= 0 ? 80 : FanMaxTempC, 60, 95);
         FanSelectedId ??= "";
+        if (FanTempSource is not ("gpu" or "gpu_hotspot" or "cpu" or "max_cpu_gpu")) FanTempSource = "gpu";
+        if (CustomFanCurve == null || CustomFanCurve.Count < 2) CustomFanCurve = DefaultCustomFanCurve();
+        else
+        {
+            CustomFanCurve = CustomFanCurve
+                .Where(p => p != null && double.IsFinite(p.TempC) && double.IsFinite(p.Percent))
+                .Select(p => new FanCurvePointDto { TempC = Math.Clamp(Math.Round(p.TempC), 20, 95), Percent = Math.Clamp(Math.Round(p.Percent), 0, 100) })
+                .GroupBy(p => (int)p.TempC).Select(g => g.First())
+                .OrderBy(p => p.TempC)
+                .ToList();
+            if (CustomFanCurve.Count < 2) CustomFanCurve = DefaultCustomFanCurve();
+        }
+
+        PingTargetHost = string.IsNullOrWhiteSpace(PingTargetHost) ? "1.1.1.1" : PingTargetHost.Trim();
+        AlertBatteryPercent = Math.Clamp(AlertBatteryPercent <= 0 ? 15 : AlertBatteryPercent, 5, 50);
+        AlertGpuTempC = Math.Clamp(AlertGpuTempC <= 0 ? 85 : AlertGpuTempC, 60, 105);
+        AlertGpuHotspotC = Math.Clamp(AlertGpuHotspotC <= 0 ? 98 : AlertGpuHotspotC, 75, 115);
+        AlertCpuTempC = Math.Clamp(AlertCpuTempC <= 0 ? 90 : AlertCpuTempC, 65, 110);
+        AlertSsdTempC = Math.Clamp(AlertSsdTempC <= 0 ? 70 : AlertSsdTempC, 50, 95);
+        WebPanelPort = Math.Clamp(WebPanelPort <= 0 ? 9845 : WebPanelPort, 1024, 65535);
+        WebPanelToken = (WebPanelToken ?? "").Trim();
+        if (!WebPanelServer.IsValidToken(WebPanelToken)) WebPanelToken = WebPanelServer.NewToken();
+        WebPanelTheme = WebPanelServer.SanitizeTheme(WebPanelTheme);
+        AutoGameFanMode = GameProfileConfig.ValidFanMode(AutoGameFanMode);
+        AutoGamePowerPlan = GameProfileConfig.ValidPowerPlan(AutoGamePowerPlan);
+        // Список подменяется целиком: поток замеров в это время может читать прежний.
+        var profiles = (GameProfiles ?? new()).Where(p => p != null).Take(GameProfileConfig.MaxProfiles).ToList();
+        foreach (var profile in profiles) profile.Normalize();
+        profiles.RemoveAll(p => p.MatchProcess.Length == 0);
+        GameProfiles = profiles;
         LastCsvDirectory ??= "";
         MetricOrderIndex = MetricOrder.Select((s, i) => (s, i)).ToDictionary(x => x.s, x => x.i);
     }
+
+    private static string ValidHotkey(string? text, string fallback) =>
+        HotkeyBinding.TryParse(text, out var parsed) ? parsed.Text : fallback;
 
     private static double? ClampSize(double? value, double min, double max) =>
         value.HasValue && double.IsFinite(value.Value) ? Math.Clamp(value.Value, min, max) : null;
@@ -216,8 +308,9 @@ public sealed class SensorSnapshot
 
     // GPU
     public bool GpuOk { get; set; }
-    public string GpuName { get; set; } = "GeForce RTX 3070";
-    public string GpuStatus { get; set; } = "";
+    public string GpuName { get; set; } = "Видеокарта";
+    public string GpuVendor { get; set; } = "";
+    public LocText GpuStatus { get; set; }
     public double GpuLoad { get; set; }
     public double GpuTemp { get; set; }
     /// <summary>Температура горячей точки (hotspot) с датчика LHM, если поддерживается.</summary>
@@ -229,9 +322,13 @@ public sealed class SensorSnapshot
     public double GpuPowerW { get; set; }
     public double GpuFanPercent { get; set; }
     public double GpuFanRpm { get; set; }
+    /// <summary>Обороты действительно прочитаны с датчика: без него 0 не означает, что вентилятор стоит.</summary>
+    public bool GpuFanRpmKnown { get; set; }
     public int GpuFanCount { get; set; }
     public double[] GpuFanPercents { get; set; } = Array.Empty<double>();
     public bool GpuTempSensorAvailable { get; set; }
+    /// <summary>Температура действительно измерена: у части видеокарт датчика нет, и там 0 — не показание.</summary>
+    public bool GpuTempOk => GpuOk && GpuTempSensorAvailable;
     public string GpuDriverVersion { get; set; } = "";
     public GpuHealth GpuHealth { get; set; } = GpuHealth.Unavailable;
     public bool GpuRecovering { get; set; }
@@ -261,10 +358,12 @@ public sealed class SensorSnapshot
     // Top processes (CPU/RAM/GPU) sampled by ProcessSampler.
     public IReadOnlyList<ProcessUsage> TopProcesses { get; set; } = Array.Empty<ProcessUsage>();
     public IReadOnlyList<ProcessUsage> TopProcessesGpu { get; set; } = Array.Empty<ProcessUsage>();
+    public IReadOnlyList<ProcessUsage> TopProcessesRam { get; set; } = Array.Empty<ProcessUsage>();
     public bool ProcessGpuAvailable { get; set; }
 
     // CPU
-    public string CpuName { get; set; } = "Ryzen 7 5700G";
+    /// <summary>Модель процессора; пусто, если Windows её не сообщила.</summary>
+    public string CpuName { get; set; } = "";
     public double CpuLoad { get; set; }
     public double[] CpuCores { get; set; } = Array.Empty<double>();
     public double? CpuTempC { get; set; }
@@ -275,15 +374,37 @@ public sealed class SensorSnapshot
     public double RamUsedGb { get; set; }
     public double RamLoadPercent { get; set; }
     public string RamSpeedText { get; set; } = "—";
-    public string RamConfigText { get; set; } = "";
+    public LocText RamConfigText { get; set; }
 
-    // FPS
+    // FPS & PresentMon v2
     public bool FpsOk { get; set; }
     public double Fps { get; set; }
+    public double? FrametimeMs { get; set; }
+    public double? Low1Fps { get; set; }
+    public double? Low01Fps { get; set; }
+    public double? GpuBusyMs { get; set; }
+    public double? WorstFrameMs { get; set; }
+    public int StutterCountDelta { get; set; }
+    /// <summary>Живой вердикт ботлнека по GPU Busy vs FrameTime: "GPU", "CPU", "Баланс" или "".</summary>
+    public string BottleneckLabel { get; set; } = "";
+    public double[] FrametimeHistory { get; set; } = Array.Empty<double>();
+    /// <summary>Новые фреймтаймы (мс) из последнего пакета помощника (без повторов при частых тиках UI).</summary>
+    public double[] NewFrameTimesMs { get; set; } = Array.Empty<double>();
     public string FpsLabel { get; set; } = "";
     public string FpsStatus { get; set; } = "помощник не запущен";
     /// <summary>Иконка процесса, чьи кадры сейчас измеряются (только для отрисовки, не для протокола помощника).</summary>
     public ImageSource? FpsAppIcon { get; set; }
+
+    // Network & Ping
+    public bool NetOk { get; set; }
+    public double NetDownMbps { get; set; }
+    public double NetUpMbps { get; set; }
+    public string NetAdapterName { get; set; } = "";
+    public bool PingOk { get; set; }
+    public double? PingMs { get; set; }
+    public double? JitterMs { get; set; }
+    public double PacketLossPercent { get; set; }
+    public string PingHost { get; set; } = "1.1.1.1";
 
     // Storage
     public List<DiskReading> Disks { get; set; } = new();
@@ -305,14 +426,77 @@ public sealed class SensorSnapshot
     {
         var n = name.Trim();
         if (n.StartsWith("NVIDIA ", StringComparison.OrdinalIgnoreCase)) n = n[7..];
+        else if (n.StartsWith("AMD ", StringComparison.OrdinalIgnoreCase)) n = n[4..];
+        else if (n.StartsWith("Intel(R) ", StringComparison.OrdinalIgnoreCase)) n = n[9..];
         return n;
+    }
+}
+
+public sealed class FanCurvePointDto
+{
+    public double TempC { get; set; }
+    public double Percent { get; set; }
+}
+
+public sealed class GameProfileConfig
+{
+    public string Name { get; set; } = "";
+    public const int MaxProfiles = 100;
+
+    /// <summary>Имя процесса без .exe (например "cs2", "Cyberpunk2077"), несколько имён через запятую или "*" для любой игры.</summary>
+    public string MatchProcess { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    public bool? SwitchToCompact { get; set; }
+    public bool? ClickThrough { get; set; }
+    /// <summary>"" — не менять; иначе auto/quiet/game/max/custom.</summary>
+    public string FanMode { get; set; } = "";
+    /// <summary>Процент Power Limit GPU (null — не менять).</summary>
+    public int? GpuPowerLimitPercent { get; set; }
+    /// <summary>"" — не менять; balanced | high_performance | ultimate.</summary>
+    public string WindowsPowerPlan { get; set; } = "";
+
+    /// <summary>Неизвестное значение (правка файла руками, другая версия) означает «не менять».</summary>
+    public static string ValidFanMode(string? value) =>
+        (value ?? "").Trim().ToLowerInvariant() is "auto" or "quiet" or "game" or "max" or "custom" ? value!.Trim().ToLowerInvariant() : "";
+
+    public static string ValidPowerPlan(string? value) =>
+        (value ?? "").Trim().ToLowerInvariant() is "balanced" or "high_performance" or "ultimate" ? value!.Trim().ToLowerInvariant() : "";
+
+    public void Normalize()
+    {
+        Name = Short(Name, 60);
+        MatchProcess = string.Join(", ", Short(MatchProcess, 260).Split(',', ';')
+            .Select(GameProfileService.CleanName).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+        FanMode = ValidFanMode(FanMode);
+        WindowsPowerPlan = ValidPowerPlan(WindowsPowerPlan);
+        if (GpuPowerLimitPercent is int limit) GpuPowerLimitPercent = Math.Clamp(limit, 40, 130);
+    }
+
+    private static string Short(string? value, int max)
+    {
+        string clean = (value ?? "").Trim();
+        return clean.Length > max ? clean[..max] : clean;
     }
 }
 
 public static class Fmt
 {
-    public static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
-    public static string N(double value, string format = "0") => value.ToString(format, Ru);
+    /// <summary>Число по правилам языка интерфейса: 12,3 по-русски и 12.3 по-английски.</summary>
+    public static string N(double value, string format = "0") => value.ToString(format, Loc.Culture);
+    /// <summary>День, месяц и время в порядке, принятом в языке интерфейса.</summary>
+    public static string DayTime(DateTime time) => time.ToString(Loc.Language switch
+    {
+        "en" => "MM/dd HH:mm",
+        "zh" or "ja" => "MM'/'dd HH:mm",
+        "ko" => "MM'.'dd HH:mm",
+        "es" or "pt" or "fr" => "dd'/'MM HH:mm",
+        _ => "dd'.'MM HH:mm",
+    }, CultureInfo.InvariantCulture);
+    /// <summary>Длительность: «45 с», «12 мин 5 с», «1,5 ч».</summary>
+    public static string Duration(double seconds) =>
+        seconds >= 3600 ? Loc.Format("{0:0.#} ч", seconds / 3600)
+        : seconds >= 60 ? Loc.Format("{0} мин {1} с", (int)(seconds / 60), (int)(seconds % 60))
+        : Loc.Format("{0} с", (int)Math.Round(seconds));
     public static double Clamp(double v, double min, double max) => v < min ? min : (v > max ? max : v);
     public static double Clamp01(double v) => Clamp(v, 0, 1);
 }

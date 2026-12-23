@@ -91,7 +91,7 @@ internal sealed class StudioLook
     };
 }
 
-internal readonly record struct StudioHeader(Rect Toggle, Rect? Hide, double Top, double Size, double Pad, double Bottom, double ContentTop, double BrandRight);
+internal readonly record struct StudioHeader(Rect Toggle, Rect? Hide, Rect? Center, double Top, double Size, double Pad, double Bottom, double ContentTop, double BrandRight);
 
 /// <summary>Общая графика нового поколения: фон, шапка, стеклянные поверхности, кнопки.</summary>
 internal static class StudioDraw
@@ -188,7 +188,16 @@ internal static class StudioDraw
             Painter.Br(A(accent2, (byte)(light ? 120 : 125))), 1, x, y, s, s, s * 0.32);
         var stroke = Painter.Stroke(Painter.Br(light ? Painter.Mix(accent2, Colors.Black, 0.2) : Painter.Mix(accent2, Colors.White, 0.28)), Math.Max(1.45, s * 0.055));
         double cx = x + s / 2, cy = y + s / 2, r = s * 0.155;
-        if (glyph == StudioGlyph.Hide)
+        if (glyph == StudioGlyph.Center)
+        {
+            // Значок центра управления: четыре компактные плитки 2×2.
+            double q = s * 0.105, gap = s * 0.045;
+            for (int ix = 0; ix < 2; ix++)
+                for (int iy = 0; iy < 2; iy++)
+                    p.RoundRect(Painter.Br(light ? Painter.Mix(accent2, Colors.Black, 0.2) : Painter.Mix(accent2, Colors.White, 0.28)), null, 0.8,
+                        cx - q - gap / 2 + ix * (q + gap), cy - q - gap / 2 + iy * (q + gap), q, q, Math.Max(1.4, s * 0.045));
+        }
+        else if (glyph == StudioGlyph.Hide)
             p.Dc.DrawLine(stroke, new Point(cx - r, cy), new Point(cx + r, cy));
         else
         {
@@ -219,6 +228,14 @@ internal static class StudioDraw
         }
         toggle = new Rect(bx, top, bs, bs);
         DrawButton(p, bx, top, bs, k.Accent2, k.Accent, k.Light, StudioGlyph.Up);
+        Rect? center = null;
+        // Кнопка открытия центра есть только в развёрнутом виде; компактную полоску не меняем.
+        if (!compact)
+        {
+            bx -= bs + 6;
+            center = new Rect(bx, top, bs, bs);
+            DrawButton(p, bx, top, bs, k.Accent, k.Accent2, k.Light, StudioGlyph.Center);
+        }
 
         double logo = compact ? Math.Clamp(h * 0.57, 25, 34) : bs;
         double x = pad;
@@ -229,8 +246,11 @@ internal static class StudioDraw
         bool showBrand = compact ? w >= 620 && batteries.Count <= 1 : w >= 280;
         double brandRight = 0;
         bool reserveBattery = batteries.Count > 1 || (batteries.Count == 1 && w < 520);
+        const double clockW = 60;
         if (showBrand)
         {
+            string hint = WidgetTheme.ClickThroughHint(cfg);
+            bool subtitle = !compact && !reserveBattery;
             var lg = new LinearGradientBrush(k.Accent, k.Accent2, 45);
             lg.Freeze();
             p.RoundRect(lg, null, 0, x, top + (bs - logo) / 2, logo, logo, logo * 0.30);
@@ -249,31 +269,31 @@ internal static class StudioDraw
 
             double tx = x + logo + (small ? 7 : 9);
             double titleSize = compact ? 15.4 : (small ? 13.4 : 16.6);
-            double titleY = compact ? top + (bs - 15.4 * 1.34) / 2 - 1.6 : top + (bs - titleSize * 1.34) / 2 - 0.5;
+            // Над подписью название приподнято: иначе хвосты «y» и «p» касаются её, особенно у иероглифов.
+            bool lift = compact ? hint.Length > 0 : subtitle;
+            double titleY = top + (bs - titleSize * 1.34) / 2 - (!lift ? 0.5 : compact ? 5 : small ? 2 : 3.2);
             double titleW = p.DrawText(k.Title, tx, titleY, titleSize, Painter.Br(k.Text), FontWeights.Bold, "Segoe UI", bx - 48 - tx);
             if (compact)
             {
                 // В компактной полоске под названием остаётся только практичная подсказка горячих клавиш.
-                double subW = p.DrawText(Loc.T("Клик-сквозь · Ctrl+Alt+L"), tx + 0.5, titleY + 15.6, 6.75, Painter.Br(A(k.Muted, 225)), FontWeights.SemiBold, "Segoe UI", Math.Max(20, bx - 46 - tx));
+                double subW = hint.Length == 0 ? 0 : p.DrawText(hint, tx + 0.5, titleY + 19.8, 6.75, Painter.Br(A(k.Muted, 225)), FontWeights.SemiBold, "Segoe UI", Math.Max(20, bx - 46 - tx));
                 brandRight = tx + Math.Max(titleW, subW);
             }
-            else if (reserveBattery)
+            else if (!subtitle)
             {
                 // На узкой карточке справа от названия остаются только названия и показатели заряда.
                 brandRight = tx + titleW;
             }
-            else if (!small)
-            {
-                // На узкой вертикальной карточке оставляем самую полезную подсказку — горячую клавишу.
-                string sub = w >= 500 ? k.Subtitle + "  ·  " + Loc.T("Клик-сквозь · Ctrl+Alt+L") : Loc.T("Клик-сквозь · Ctrl+Alt+L");
-                p.DrawText(sub, tx + 0.5, titleY + titleSize * 0.93 + 3.2, 7.7,
-                    Painter.Br(A(k.Muted, 225)), FontWeights.SemiBold, "Segoe UI", bx - 46 - tx);
-                brandRight = tx + Math.Max(titleW, p.MakeText(sub, 7.7, Painter.Br(k.Muted), FontWeights.SemiBold, "Segoe UI").Width);
-            }
             else
             {
-                string sub = w >= 500 ? k.Subtitle + "  ·  " + Loc.T("Клик-сквозь · Ctrl+Alt+L") : Loc.T("Клик-сквозь · Ctrl+Alt+L");
-                double sw = p.DrawText(sub, tx + 0.5, titleY + titleSize * 1.32 + 0.6, 6.9, Painter.Br(A(k.Muted, 225)), FontWeights.SemiBold, "Segoe UI", bx - 46 - tx);
+                // На узкой вертикальной карточке оставляем самую полезную подсказку — горячую клавишу.
+                string sub = w >= 500 || hint.Length == 0 ? WidgetTheme.HeaderSubtitleWithHint(k.Subtitle, cfg) : hint;
+                // Длинный перевод обрезается многоточием, а не вытесняет часы и заряд.
+                double reserve = (cfg.ShowClock ? clockW + 9 + 9 : 46) + (batteries.Count == 1 ? 63 : 0);
+                double subMax = Math.Max(20, bx - reserve - tx);
+                double subSize = FitSize(p, sub, subMax, small ? 6.9 : 7.7, 6.2, FontWeights.SemiBold, "Segoe UI");
+                double sw = p.DrawText(sub, tx + 0.5, top + (small ? 19.8 : 22.2), subSize,
+                    Painter.Br(A(k.Muted, 225)), FontWeights.SemiBold, "Segoe UI", subMax);
                 brandRight = tx + Math.Max(titleW, sw);
             }
         }
@@ -281,7 +301,6 @@ internal static class StudioDraw
         // затем под часы; если оба чипа не помещаются, часы уступают батарее.
         // Это исключает наложение на название даже на минимальной ширине окна.
         double rightLimit = bx - 9;
-        double clockW = 60;
         double batteryWidth = batteries.Count <= 1 ? 56 : batteries.Count * 40 + (batteries.Count - 1) * 2;
         bool hasBatteries = !compact && batteries.Count > 0;
         bool batteriesFit = hasBatteries && rightLimit - batteryWidth >= brandRight + (batteries.Count > 1 ? 4 : 5);
@@ -316,7 +335,7 @@ internal static class StudioDraw
                     p.DrawText(pct + "%", gx + 16, cy - 5.6, 9.4, Painter.Br(k.Text), FontWeights.Bold, k.Num);
                     badgeRight = gx - 2;
                 }
-                return new StudioHeader(toggle, hide, top, bs, pad, bottom, top + bs + (compact ? 0 : (small ? 7 : 10)), brandRight);
+                return new StudioHeader(toggle, hide, center, top, bs, pad, bottom, top + bs + (compact ? 0 : (small ? 7 : 10)), brandRight);
             }
             foreach (var device in batteries)
             {
@@ -333,7 +352,7 @@ internal static class StudioDraw
                 badgeRight = cx - 4;
             }
         }
-        return new StudioHeader(toggle, hide, top, bs, pad, bottom, top + bs + (compact ? 0 : (small ? 7 : 10)), brandRight);
+        return new StudioHeader(toggle, hide, center, top, bs, pad, bottom, top + bs + (compact ? 0 : (small ? 7 : 10)), brandRight);
     }
 
     internal static void DrawDeviceIcon(Painter p, string kind, Color c, double cx, double cy)
@@ -345,6 +364,15 @@ internal static class StudioDraw
             for (int row = 0; row < 2; row++)
                 for (int i = 0; i < 4; i++)
                     p.RoundRect(Painter.Br(c), null, 0.7, cx - 5.5 + i * 3.1, cy - 3 + row * 3.1, 1.8, 1.6, 0.5);
+            return;
+        }
+        if (kind == "gamepad")
+        {
+            p.Dc.DrawRoundedRectangle(null, pen, new Rect(cx - 8, cy - 4.5, 16, 9), 4, 4);
+            p.Dc.DrawLine(pen, new Point(cx - 5, cy), new Point(cx - 2, cy));
+            p.Dc.DrawLine(pen, new Point(cx - 3.5, cy - 1.5), new Point(cx - 3.5, cy + 1.5));
+            p.Dc.DrawEllipse(Painter.Br(c), null, new Point(cx + 3.2, cy - 1.1), 1.0, 1.0);
+            p.Dc.DrawEllipse(Painter.Br(c), null, new Point(cx + 5.0, cy + 0.9), 1.0, 1.0);
             return;
         }
         if (kind == "headphones")
@@ -374,4 +402,4 @@ internal static class StudioDraw
     }
 }
 
-internal enum StudioGlyph { Up, Down, Hide }
+internal enum StudioGlyph { Up, Down, Hide, Center }

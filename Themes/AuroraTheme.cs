@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using Color = System.Windows.Media.Color;
@@ -121,7 +122,7 @@ public sealed class AuroraTheme : WidgetTheme
         {
             CompactRenderer.Render(dc, width, height, s, cfg, ppd, new CompactPalette(
                 BgTop, BgBottom, Painter.WithAlpha(Teal, 72), Ink, Muted, Dim,
-                Teal, Violet, Teal, Sky, Violet, HeaderSubtitleWithHint("AURORA · SYSTEM PULSE")));
+                Teal, Violet, Teal, Sky, Violet, HeaderSubtitleWithHint("AURORA · SYSTEM PULSE", cfg)));
             return;
         }
         var p = new Painter(dc, ppd);
@@ -133,7 +134,7 @@ public sealed class AuroraTheme : WidgetTheme
             double y = TopPad + HeaderH + HeaderGap;
             p.RoundRect(Painter.Br(Painter.Col(255, 255, 255, 20)), Painter.Br(Painter.Col(255, 255, 255, 32)), 1, Pad, y, WideW, 70, 18);
             p.DrawText("Нет выбранных показателей", Pad + 14, y + 15, 12, Painter.Br(Ink), FontWeights.SemiBold, "Segoe UI");
-            p.DrawText("Включите нужные в настройках — Ctrl+Alt+S", Pad + 14, y + 37, 9.2, Painter.Br(Muted), FontWeights.Normal, "Segoe UI");
+            p.DrawText("Откройте настройки и отметьте нужные датчики.", Pad + 14, y + 37, 9.2, Painter.Br(Muted), FontWeights.Normal, "Segoe UI");
             return;
         }
         foreach (var row in layout.Rows)
@@ -197,9 +198,9 @@ public sealed class AuroraTheme : WidgetTheme
         double right = W - Pad;
         double bs = 22, by = y + 1;
         p.DrawText("SysPulse", x + 34, y + 1, 15.5, Painter.Br(Ink), FontWeights.SemiBold, "Segoe UI");
-        p.DrawText(HeaderSubtitleWithHint("AURORA · SYSTEM PULSE"), x + 34.5, y + 21, 7.6, Painter.Br(Painter.WithAlpha(Muted, 215)), FontWeights.SemiBold, "Segoe UI", right - x - 4);
+        p.DrawText(HeaderSubtitleWithHint("AURORA · SYSTEM PULSE", cfg), x + 34.5, y + 21, 7.6, Painter.Br(Painter.WithAlpha(Muted, 215)), FontWeights.SemiBold, "Segoe UI", right - x - 4);
         double leftButtonX = right - bs - (cfg.HideTongueEnabled ? bs + 6 : 0);
-        p.DrawTextRight(s.Time.ToString("HH:mm:ss"), leftButtonX - 8, y + 6.4, 9.2, Painter.Br(Muted), FontWeights.Normal, "Bahnschrift");
+        p.DrawTextRight(s.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture), leftButtonX - 8, y + 6.4, 9.2, Painter.Br(Muted), FontWeights.Normal, "Bahnschrift");
         double bx = right - bs;
         _hideRect = null;
         if (cfg.HideTongueEnabled)
@@ -222,7 +223,7 @@ public sealed class AuroraTheme : WidgetTheme
         p.RoundRect(Painter.Br(Painter.Col(255, 255, 255, 21)), Painter.Br(Painter.Col(255, 255, 255, 34)), 1, t.X, t.Y, t.W, t.H, radius);
     }
 
-    private static string Up(string t) => t.ToUpper(Fmt.Ru);
+    private static string Up(string t) => t.ToUpper(Loc.Culture);
 
     private void DrawHalfTile(Painter p, Tile t, SensorSnapshot s, AppSettings cfg)
     {
@@ -265,7 +266,7 @@ public sealed class AuroraTheme : WidgetTheme
                 if (s.GpuOk)
                 {
                     Value($"{Fmt.N(s.GpuTemp)}°C", Painter.Br(Painter.TempColor(s.GpuTemp)), 22);
-                    Sub(s.GpuClockMhz > 0 ? $"{Fmt.N(s.GpuClockMhz)} МГц · кулер {Fmt.N(s.GpuFanPercent)}%" : "");
+                    Sub(s.GpuClockMhz > 0 ? Loc.Format("{0} МГц · кулер {1}%", Fmt.N(s.GpuClockMhz), Fmt.N(s.GpuFanPercent)) : "");
                 }
                 else { Value("—", dim, 22); Sub("нет данных"); }
                 break;
@@ -296,7 +297,7 @@ public sealed class AuroraTheme : WidgetTheme
                 if (s.BoardTempC.HasValue)
                 {
                     Value($"{Fmt.N(s.BoardTempC.Value, "0.0")}°C", Painter.Br(Painter.TempColor(s.BoardTempC.Value)), 22);
-                    Sub("B550 AORUS ELITE V2");
+                    Sub(string.IsNullOrWhiteSpace(s.BoardStatus) ? Loc.T("датчик платы") : Loc.T(s.BoardStatus));
                 }
                 else { Value("н/д", dim, 19); Sub(s.BoardStatus); }
                 break;
@@ -304,14 +305,14 @@ public sealed class AuroraTheme : WidgetTheme
                 Label("Видеопамять");
                 if (s.GpuOk && s.GpuMemTotalMb > 0)
                 {
-                    Value($"{Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0")} / {Fmt.N(s.GpuMemTotalMb / 1024.0, "0.0")} ГБ", ink, 17);
-                    Sub($"занято {Fmt.N(s.GpuMemUsedMb * 100 / s.GpuMemTotalMb)}%");
+                    Value(Loc.Format("{0} / {1} ГБ", Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0"), Fmt.N(s.GpuMemTotalMb / 1024.0, "0.0")), ink, 17);
+                    Sub(Loc.Format("занято {0}%", Fmt.N(s.GpuMemUsedMb * 100 / s.GpuMemTotalMb)));
                 }
                 else { Value("—", dim, 22); Sub("нет данных"); }
                 break;
             case TileKind.GpuPower:
                 Label("Питание GPU");
-                if (s.GpuOk) { Value($"{Fmt.N(s.GpuPowerW)} Вт", ink, 21); Sub("энергопотребление"); }
+                if (s.GpuOk) { Value(Loc.Format("{0} Вт", Fmt.N(s.GpuPowerW)), ink, 21); Sub("энергопотребление"); }
                 else { Value("—", dim, 22); Sub("нет данных"); }
                 break;
         }
@@ -359,7 +360,7 @@ public sealed class AuroraTheme : WidgetTheme
         if (t.Kind == TileKind.CpuCores)
         {
             p.DrawText(Up("Загрузка по ядрам"), t.X + 12, t.Y + 10, 8.2, Painter.Br(Painter.WithAlpha(Muted, 215)), FontWeights.SemiBold, "Segoe UI");
-            p.DrawTextRight($"{s.CpuCores.Length} ПОТОКОВ", t.X + t.W - 12, t.Y + 10, 8.0, Painter.Br(Painter.WithAlpha(Dim, 240)), FontWeights.SemiBold, "Segoe UI");
+            p.DrawTextRight(Loc.Format("{0} ПОТОКОВ", s.CpuCores.Length), t.X + t.W - 12, t.Y + 10, 8.0, Painter.Br(Painter.WithAlpha(Dim, 240)), FontWeights.SemiBold, "Segoe UI");
             int n = s.CpuCores.Length > 0 ? s.CpuCores.Length : 16;
             const int cols = 8;
             double inner = t.W - 24;

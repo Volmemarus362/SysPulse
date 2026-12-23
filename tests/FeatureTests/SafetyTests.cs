@@ -1,0 +1,301 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using SysPulse;
+using SysPulse.Controls;
+using SysPulse.Services;
+using SysPulse.Services.Fans;
+
+/// <summary>Исправления, ошибка в которых дорого стоит: кулер, права администратора, доступ по сети, чужие настройки.</summary>
+internal static class SafetyTests
+{
+    public static void Run()
+    {
+        T.Run(Defaults);
+        T.Run(Settings);
+        T.Run(FanSupervisor);
+        T.Run(ElevatedTask);
+        T.Run(Updates);
+        T.Run(Profiles);
+        T.Run(Texts);
+        T.Run(() => WebPanel().GetAwaiter().GetResult());
+    }
+
+    private static void Defaults()
+    {
+        var s = new AppSettings();
+        s.Normalize();
+        T.Check(!s.PingEnabled && !s.AlertsEnabled && !s.WebPanelEnabled && !s.WebPanelLanAccess && !s.GameProfilesEnabled, "defaults: network, alerts and profiles are opt-in");
+        T.Check(WebPanelServer.IsValidToken(s.WebPanelToken) && s.WebPanelToken.Length == 6, "defaults: a six-digit PIN is generated");
+        string pin = s.WebPanelToken;
+        s.Normalize();
+        T.Check(s.WebPanelToken == pin, "defaults: an existing PIN is kept");
+        T.Check(AutoStartService.IsDisabledMark(new byte[] { 3, 0 }) && !AutoStartService.IsDisabledMark(new byte[] { 2, 0 })
+            && !AutoStartService.IsDisabledMark(new byte[] { 6 }) && !AutoStartService.IsDisabledMark(null), "autostart: Task Manager mark is read correctly");
+    }
+
+    private static void Settings()
+    {
+        var parsed = SettingsService.Parse("""{"Language":"de","Scale":"broken","PollIntervalMs":500}""", out var dropped);
+        T.Check(parsed.Language == "de" && parsed.PollIntervalMs == 500 && dropped.SequenceEqual(new[] { "Scale" }), "settings: one broken value does not lose the others");
+        bool thrown = false;
+        try { SettingsService.Parse("{ not json", out _); } catch (JsonException) { thrown = true; }
+        T.Check(thrown, "settings: an unreadable file is reported, not silently replaced");
+
+        var s = new AppSettings { Scale = double.NaN, Language = "de-AT", WebPanelPort = 1, WebPanelTheme = "\"><script>", FanMode = "hack", FanMaxTempC = 500, WebPanelToken = "1" };
+        s.GameProfiles = new() { null!, new() { MatchProcess = "" }, new() { MatchProcess = "cs2", FanMode = "bogus" } };
+        s.Normalize();
+        T.Check(s.Scale == 1 && s.Language == "de" && s.WebPanelPort == 1024 && s.FanMode == "auto" && s.FanMaxTempC == 95, "settings: out-of-range values are corrected");
+        T.Check(!s.WebPanelTheme.Contains('<') && s.WebPanelToken != "1", "settings: unsafe theme and weak PIN are replaced");
+        T.Check(s.GameProfiles.Count == 1 && s.GameProfiles[0].FanMode == "", "settings: broken game profiles are dropped");
+    }
+
+    private sealed class FakeFan : IGpuFanDevice
+    {
+        public readonly List<string> Calls = new();
+        public bool Admin = true, AutoFails;
+        public bool? FirmwareOwns;
+        public bool? IsFanAuto() => FirmwareOwns;
+        private FanCommandResult Reply(string call, bool fail = false)
+        {
+            Calls.Add(call);
+            return !Admin ? new FanCommandResult(false, "нет данных", null) { ErrorCode = NvmlSensor.NoPermission }
+                : new FanCommandResult(!fail, fail ? "нет данных" : LocText.Empty, null);
+        }
+        public FanCommandResult SetFanManual(int percent) => Reply("fan " + percent);
+        public FanCommandResult SetFanAuto() => Reply("auto", AutoFails);
+        public FanCommandResult SetPowerLimitWatts(double watts) => Reply("watts " + watts);
+        public FanCommandResult ResetPowerLimitDefault() => Reply("watts default");
+        public void Dispose() { }
+    }
+
+    private static void FanSupervisor()
+    {
+        var now = new DateTime(2026, 12, 24, 12, 0, 0, DateTimeKind.Utc);
+        var cool = new GpuFanInputs(true, 50, 60, 55);
+
+        // Напрямую через NVML
+        var fan = new FakeFan();
+        var sv = new GpuFanSupervisor(fan, () => false, _ => default, () => now);
+        T.Check(sv.SetPolicy(new GpuFanPolicy("manual", 40), cool).Ok && fan.Calls[^1] == "fan 40" && sv.Mode == "manual", "fan: manual mode is applied");
+        sv.Step(cool with { GpuTempC = 81 });
+        T.Check(fan.Calls[^1] == "auto" && sv.Mode == "auto", "fan: overheating returns control to the firmware");
+        sv.SetPolicy(new GpuFanPolicy("max"), cool);
+        sv.Step(cool with { NvmlOk = false });
+        T.Check(sv.Mode == "auto" && fan.Calls[^1] == "auto", "fan: a lost GPU sensor returns control to the firmware");
+
+        // Возврат, который не удался, повторяется
+        sv.SetPolicy(new GpuFanPolicy("manual", 60), cool);
+        fan.AutoFails = true;
+        sv.Step(cool with { GpuTempC = 90 });
+        int before = fan.Calls.Count(c => c == "auto");
+        now = now.AddSeconds(5); sv.Step(cool);
+        now = now.AddSeconds(5); fan.AutoFails = false; sv.Step(cool);
+        int after = fan.Calls.Count(c => c == "auto");
+        now = now.AddSeconds(5); sv.Step(cool);
+        T.Check(after == before + 2 && fan.Calls.Count(c => c == "auto") == after, "fan: a failed return to the firmware is retried until it succeeds");
+        sv.SetPolicy(new GpuFanPolicy("manual", 45), cool);
+        sv.Close();
+        T.Check(fan.Calls[^1] == "auto" && !sv.SetPolicy(new GpuFanPolicy("max"), cool).Ok, "fan: closing the app returns the fan and refuses new commands");
+
+        // Через помощника: признак жизни, отключение и возврат режима
+        bool connected = true;
+        var sent = new List<string>();
+        bool owned = true, overheat = false;
+        fan = new FakeFan { Admin = false };
+        sv = new GpuFanSupervisor(fan, () => connected, r =>
+        {
+            sent.Add(r.Cmd + (r.Percent is double p ? " " + p : ""));
+            return new GpuHelperReply(true, new FanCommandResponse { Ok = true, Cmd = r.Cmd, GpuFanOwned = owned, Overheat = overheat }, LocText.Empty);
+        }, () => now);
+        T.Check(sv.SetPolicy(new GpuFanPolicy("manual", 55), cool).Ok && sent[^1] == "gpu_fan 55", "fan: without admin rights the helper applies the mode");
+        now = now.AddSeconds(1); sv.Step(cool);
+        int quiet = sent.Count;
+        now = now.AddSeconds(4); sv.Step(cool);
+        T.Check(quiet == 1 && sent[^1] == "heartbeat", "fan: heartbeat is sent every few seconds, not on every sample");
+        connected = false; now = now.AddSeconds(4); sv.Step(cool);
+        connected = true; now = now.AddSeconds(4); sv.Step(cool);
+        T.Check(sent[^1] == "gpu_fan 55" && sv.Mode == "manual", "fan: the chosen mode comes back after the helper reconnects");
+        owned = false; overheat = true; now = now.AddSeconds(4); sv.Step(cool);
+        T.Check(sv.Mode == "auto", "fan: overheating found by the helper keeps the firmware in control");
+
+        // Помощника завершили принудительно: кулер остался на ручных оборотах, и «Авто» не должно выглядеть выполненным
+        owned = true; overheat = false; connected = true;
+        sv.SetPolicy(new GpuFanPolicy("quiet"), cool);
+        connected = false; now = now.AddSeconds(4); sv.Step(cool);
+        fan.FirmwareOwns = false;
+        T.Check(!sv.SetPolicy(GpuFanPolicy.Auto, cool).Ok, "fan: Auto is not reported as done while a killed helper has left the fan manual");
+        connected = true; now = now.AddSeconds(4); sv.Step(cool);
+        T.Check(sent[^1] == "gpu_fan" && sv.Status.Key == "Авто: управление возвращено прошивке", "fan: the return is finished as soon as the helper is back");
+        sv.SetPolicy(new GpuFanPolicy("quiet"), cool);
+        connected = false; now = now.AddSeconds(4); sv.Step(cool);
+        fan.FirmwareOwns = true;
+        T.Check(sv.SetPolicy(GpuFanPolicy.Auto, cool).Ok, "fan: Auto is confirmed without the helper when the card says the firmware is in control");
+
+        // Лимит мощности из профиля игры ждёт помощника, а выбранный вручную — нет
+        var card = new GpuReading { PowerDefaultW = 200, PowerLimitW = 200, PowerMinW = 100, PowerMaxW = 220 };
+        int limits() => sent.Count(c => c == "gpu_power_limit");
+        sv.SetPowerLimitPercent(80, card, waitForHelper: true);
+        connected = true; now = now.AddSeconds(4); sv.Step(cool);
+        T.Check(limits() == 1, "power: a game profile limit is applied once the helper connects");
+        now = now.AddSeconds(4); sv.Step(cool);
+        connected = false; sv.SetPowerLimitPercent(70, card);
+        connected = true; now = now.AddSeconds(4); sv.Step(cool);
+        T.Check(limits() == 1, "power: it is not repeated, and a manual limit without the helper is not applied later");
+
+        // Кривая по выбранному датчику
+        fan = new FakeFan();
+        sv = new GpuFanSupervisor(fan, () => false, _ => default, () => now);
+        var curve = new[] { new FanCurvePointDto { TempC = 40, Percent = 30 }, new FanCurvePointDto { TempC = 80, Percent = 70 } };
+        sv.SetPolicy(new GpuFanPolicy("custom", Curve: curve, TempSource: "cpu", MaxTempC: 90), new GpuFanInputs(true, 40, null, 60));
+        T.Check(fan.Calls[^1] == "fan 50", $"fan: the curve follows the chosen CPU sensor ({fan.Calls[^1]})");
+        sv.Step(new GpuFanInputs(true, 40, null, 61));
+        int calls = fan.Calls.Count;
+        sv.Step(new GpuFanInputs(true, 40, null, 70));
+        T.Check(calls == 1 && fan.Calls[^1] == "fan 60", "fan: hysteresis ignores small changes and follows large ones");
+    }
+
+    private static void ElevatedTask()
+    {
+        string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string good = Path.Combine(pf, "SysPulse", "SysPulse.exe");
+        T.Check(ScheduledTaskHelper.IsPathProtectedForElevatedTask(good), "task: Program Files is allowed");
+        T.Check(new[] { @"C:\Users\me\SysPulse.exe", pf + @" Fake\SysPulse.exe", Path.Combine(pf, "..", "Temp", "SysPulse.exe"), "", null }
+            .All(p => !ScheduledTaskHelper.IsPathProtectedForElevatedTask(p)), "task: user folders, look-alike names and '..' are refused");
+        string xml = ScheduledTaskHelper.BuildTaskXml(good, "S-1-5-21-1");
+        T.Check(ScheduledTaskHelper.ParseAndVerifyTaskXml(xml, good), "task: our own task passes the check");
+        T.Check(xml.Contains("PT0S") && xml.Contains("<StopIfGoingOnBatteries>false"), "task: the helper is not stopped by time or battery");
+        T.Check(!ScheduledTaskHelper.ParseAndVerifyTaskXml(xml.Replace("--helper", "--other"), good)
+            && !ScheduledTaskHelper.ParseAndVerifyTaskXml(xml.Replace(good, @"C:\Temp\evil.exe"), good)
+            && !ScheduledTaskHelper.ParseAndVerifyTaskXml(xml.Replace("</Exec>", "</Exec><Exec><Command>cmd.exe</Command></Exec>"), good)
+            && !ScheduledTaskHelper.ParseAndVerifyTaskXml("<broken", good), "task: changed target, arguments or extra action are refused");
+    }
+
+    private static void Updates()
+    {
+        T.Check(UpdateService.IsTrustedDownloadUrl("https://github.com/Volmemarus362/SysPulse/releases/download/v3.0.0/SysPulse-Setup-3.0.0.exe")
+            && UpdateService.IsTrustedDownloadUrl("https://objects.githubusercontent.com/x"), "update: our releases are trusted");
+        T.Check(new[] { "http://github.com/Volmemarus362/SysPulse/x", "https://github.com/other/SysPulse/x", "https://github.com.evil.test/Volmemarus362/SysPulse/x",
+            "https://evil.test/github.com", "https://objects.githubusercontent.com.evil.test/x", "file:///c:/x.exe", "", null }.All(u => !UpdateService.IsTrustedDownloadUrl(u)), "update: other addresses are refused");
+    }
+
+    private sealed class NoPowerPlans : IPowerPlanSwitcher
+    {
+        public Guid? GetActiveScheme() => null;
+        public bool SetActiveScheme(Guid scheme) => false;
+    }
+
+    private static void Profiles()
+    {
+        var none = Array.Empty<GameProfileConfig>();
+        GameProfileConfig P(string process, string fan = "game") { var p = new GameProfileConfig { MatchProcess = process, FanMode = fan }; p.Normalize(); return p; }
+        T.Check(GameProfilesEditor.Validate(P("cs2"), none).IsEmpty, "profiles: a complete profile is accepted");
+        T.Check(!GameProfilesEditor.Validate(P(""), none).IsEmpty && !GameProfilesEditor.Validate(P("cs2", ""), none).IsEmpty
+            && !GameProfilesEditor.Validate(P("a|b"), none).IsEmpty, "profiles: no process, no action or a bad name is refused");
+        T.Check(!GameProfilesEditor.Validate(P("CS2"), new[] { P("cs2") }).IsEmpty, "profiles: a duplicate process is refused");
+        var cfg = new AppSettings { GameProfilesEnabled = true, GameProfiles = new() { P("cs2"), P("witcher3") } };
+        cfg.GameProfiles[1].Enabled = false;
+        T.Check(GameProfileService.MatchProfile("cs2", cfg) == cfg.GameProfiles[0] && GameProfileService.MatchProfile("witcher3", cfg) != cfg.GameProfiles[1], "profiles: matched by process, switched-off ones are ignored");
+
+        // Лимит мощности GPU после игры, после сбоя и после перезагрузки
+        string dir = Path.Combine(Path.GetTempPath(), "SysPulse-limit-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var now = new DateTime(2026, 12, 24, 12, 0, 0, DateTimeKind.Utc);
+            var limited = new GameProfileConfig { MatchProcess = "cs2", GpuPowerLimitPercent = 70 };
+            cfg = new AppSettings { GameProfilesEnabled = true, GameProfiles = new() { limited } };
+            GameProfileService New() => new(new NoPowerPlans(), TimeSpan.FromSeconds(5), () => now, journal: new PowerPlanJournal(dir));
+            SensorSnapshot Card(double watts, string game = "") => new() { FpsOk = game.Length > 0, Fps = 100, FpsLabel = game, GpuPowerDefaultW = 200, GpuPowerLimitW = watts };
+            var gp = New();
+            T.Check(gp.Evaluate(Card(180, "cs2"), cfg)?.SetGpuPowerLimitPercent == 70, "power: the profile limit is applied in the game");
+            now = now.AddSeconds(10);
+            T.Check(gp.Evaluate(Card(140), cfg)?.SetGpuPowerLimitPercent == 90, "power: the previous limit is returned after the game");
+            gp.Evaluate(Card(140, "cs2"), cfg);
+            now = now.AddSeconds(10);
+            T.Check(gp.Evaluate(Card(140), cfg)?.SetGpuPowerLimitPercent == 90, "power: a return that has not reached the card is not mistaken for the user's limit");
+            gp = New();
+            T.Check(gp.Evaluate(Card(140), cfg)?.SetGpuPowerLimitPercent == 90 && gp.Evaluate(Card(180), cfg) == null, "power: the limit is returned after a crash");
+            T.Check(new PowerPlanJournal(dir).GpuPowerLimit == null, "power: once the card confirms the limit, it is forgotten");
+            gp.Evaluate(Card(180, "cs2"), cfg);
+            T.Check(New().Evaluate(Card(200), cfg) == null && new PowerPlanJournal(dir).GpuPowerLimit == null, "power: after a reboot the card's own limit is left alone");
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); }
+    }
+
+    private static void Texts()
+    {
+        var text = new LocText("Лимит мощности: {0} Вт ({1}%)", 200, 90);
+        var back = JsonSerializer.Deserialize<LocText>(JsonSerializer.Serialize(text));
+        T.Check(back.Key == text.Key && back.ToString() == text.ToString(), "text: a message survives the helper pipe and is translated by the reader");
+        try
+        {
+            Loc.SetLanguage("en"); string en = back.ToString();
+            Loc.SetLanguage("de"); string de = back.ToString();
+            T.Check(en != de && en.Contains("200") && de.Contains("200") && !LocalizationCoverage.HasCyrillic(en), $"text: one message, two languages ({en} / {de})");
+        }
+        finally { Loc.SetLanguage("ru"); }
+    }
+
+    private static async Task WebPanel()
+    {
+        var now = new DateTime(2026, 12, 24, 12, 0, 0, DateTimeKind.Utc);
+        const int port = 19846;
+        string url = $"http://127.0.0.1:{port}";
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        async Task<HttpStatusCode> Get(string path, string? host = null, string? token = null)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url + path);
+            if (host != null) req.Headers.Host = host;
+            if (token != null) req.Headers.Add("X-SysPulse-Token", token);
+            using var res = await http.SendAsync(req);
+            return res.StatusCode;
+        }
+
+        T.Check(new[] { "'><script>alert(1)</script>", "x\" onload=\"y", null }.All(t => WebPanelServer.SanitizeTheme(t) == "horizon"), "web: unknown themes fall back to a safe one");
+
+        // Только этот компьютер: PIN не нужен, чужой Host (DNS rebinding) отклоняется
+        using (var local = new WebPanelServer(() => now))
+        {
+            T.Check(local.Start(port, lanAccess: false, "horizon", "123456"), "web: local server starts");
+            T.Check(await Get("/api/snapshot") == HttpStatusCode.OK, "web: this computer needs no PIN");
+            T.Check(await Get("/api/snapshot", host: "evil.test") == HttpStatusCode.Forbidden, "web: a foreign Host header is refused");
+            string page = await http.GetStringAsync(url + "/?theme=%22%3E%3Cscript%3Ealert(1)%3C/script%3E");
+            T.Check(!page.Contains("alert(1)"), "web: theme parameter cannot inject a script");
+
+            using var ws = new ClientWebSocket();
+            await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ws"), CancellationToken.None);
+            var buffer = new byte[65536];
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var first = await ws.ReceiveAsync(buffer, limit.Token);
+            T.Check(first.MessageType == WebSocketMessageType.Text, "web: the first snapshot arrives right after connecting");
+            local.PublishSnapshot(new SensorSnapshot { GpuOk = true, GpuName = "<img src=x>", GpuLoad = 71 });
+            var live = await ws.ReceiveAsync(buffer, limit.Token);
+            using (var json = JsonDocument.Parse(Encoding.UTF8.GetString(buffer, 0, live.Count)))
+                T.Check(json.RootElement.GetProperty("gpu").GetProperty("load").GetDouble() == 71, "web: live data is pushed over WebSocket");
+            using var foreign = new ClientWebSocket();
+            foreign.Options.SetRequestHeader("Origin", "http://evil.test");
+            bool refused = false;
+            try { await foreign.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ws"), limit.Token); } catch (WebSocketException) { refused = true; }
+            T.Check(refused, "web: a page from another site cannot open the WebSocket");
+        }
+
+        // Доступ по сети: без PIN ничего не отдаётся, подбор блокируется
+        using (var lan = new WebPanelServer(() => now))
+        {
+            T.Check(lan.Start(port, lanAccess: true, "horizon", "123456"), "web: LAN server starts");
+            T.Check(await Get("/api/snapshot") == HttpStatusCode.Unauthorized && await Get("/") == HttpStatusCode.Unauthorized
+                && await Get("/obs") == HttpStatusCode.Unauthorized, "web: LAN access requires the PIN on every page");
+            T.Check(await Get("/api/snapshot?token=123456") == HttpStatusCode.OK && await Get("/api/snapshot", token: "123456") == HttpStatusCode.OK, "web: PIN works in the address and in the header");
+            T.Check(lan.PhoneAccessUrl.Contains("token=123456") && lan.ObsUrl.Contains("token=123456"), "web: phone and OBS links already contain the PIN");
+            for (int i = 0; i < 10; i++) await Get("/api/snapshot?token=" + (200000 + i));
+            T.Check(await Get("/api/snapshot?token=123456") == HttpStatusCode.TooManyRequests, "web: ten wrong PINs lock the address out");
+            now = now.AddMinutes(6);
+            T.Check(await Get("/api/snapshot?token=123456") == HttpStatusCode.OK, "web: the lockout ends after 5 minutes");
+            for (int i = 0; i < 15; i++) await Get("/api/snapshot?token=654321");
+            T.Check(await Get("/api/snapshot?token=123456") == HttpStatusCode.OK, "web: an old tab repeating the previous PIN does not lock the address out");
+        }
+    }
+}

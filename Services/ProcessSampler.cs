@@ -17,8 +17,8 @@ public enum ProcessSort
 /// <summary>
 /// One process row. All numeric fields are safe to bind directly:
 ///   CpuPercent      – 0..100 normalized across ALL logical CPUs (100 = the whole machine is busy).
-///   RamWorkingSetMb – physical RAM currently resident (Process.WorkingSet64).
-///   RamPrivateMb    – private committed memory (Process.PrivateMemorySize64).
+///   RamWorkingSetMb – physical RAM currently resident (working set).
+///   RamPrivateMb    – private committed memory.
 ///   GpuPercent      – null when GPU Engine counters are unavailable; otherwise 0..100
 ///                     (sum of all GPU engine instances of the process, clamped to 100).
 ///   VramMb          – null when GPU Process Memory counters are unavailable; otherwise the
@@ -66,7 +66,10 @@ public sealed class ProcessSnapshot
 /// Read-only top-process sampler for SysPulse ("why is CPU at 100% / who ate RAM / VRAM / GPU").
 /// Thread-safe; all public methods take an internal lock, so the UI may poll from a background thread.
 ///
-/// CPU/RAM are sampled on every call (Process.GetProcesses + TotalProcessorTime + WorkingSet64/PrivateMemorySize64).
+/// CPU/RAM are sampled on every call with one NtQuerySystemInformation request: it needs no process handles, so
+/// services and protected processes (dwm, svchost, antivirus) report real CPU usage without administrator rights.
+/// CPU % is the share of processor cycles, as in Task Manager. User/kernel times are only charged on timer ticks,
+/// and on some systems they miss most of a real load.
 /// GPU data comes from Windows PDH wildcard counters (same source as Task Manager):
 ///     \GPU Engine(*)\Utilization Percentage      -> per-process GpuPercent (sum over engtype instances of a pid)
 ///     \GPU Process Memory(*)\Dedicated Usage     -> per-process VramMb
@@ -217,7 +220,7 @@ public sealed class ProcessSampler : IDisposable
     private readonly object _gate = new();
 
     // ---- CPU state -------------------------------------------------------
-    private sealed record CpuBaseline(string Name, double CpuSeconds, long StartTicks);
+    private sealed record CpuBaseline(string Name, double Cycles, long StartTicks);
 
     private Dictionary<int, CpuBaseline> _prevCpu = new();
     private Dictionary<int, double> _lastCpu = new();
@@ -225,6 +228,8 @@ public sealed class ProcessSampler : IDisposable
     private long _lastCpuTimestamp;
     private bool _cpuReady;
     private double _lastElapsedSeconds;
+    private IntPtr _processBuffer;
+    private int _processBufferSize = 512 * 1024;
     private string _cpuError = "";
     private bool _disposed;
 
@@ -436,6 +441,8 @@ public sealed class ProcessSampler : IDisposable
             _engineCounterAvailable = false;
             _memoryCounterAvailable = false;
             _gpuStatusDetail = "disposed";
+            Marshal.FreeHGlobal(_processBuffer);
+            _processBuffer = IntPtr.Zero;
         }
     }
 
@@ -446,10 +453,10 @@ public sealed class ProcessSampler : IDisposable
     private List<ProcessUsage> SampleCpuRamCore()
     {
         _cpuError = "";
-        Process[] procs;
+        List<NativeProcess> procs;
         try
         {
-            procs = Process.GetProcesses();
+            procs = ReadProcessesCore();
         }
         catch (Exception ex)
         {
@@ -462,7 +469,6 @@ public sealed class ProcessSampler : IDisposable
         double elapsed = _lastCpuTimestamp == 0
             ? 0
             : (now - _lastCpuTimestamp) / (double)Stopwatch.Frequency;
-        int cpuCount = Math.Max(1, Environment.ProcessorCount);
 
         // Calls arriving faster than MinCpuSampleSeconds reuse the previous percentages and keep the
         // baseline untouched, so a tight polling loop can neither flood the math with 1 ms deltas
@@ -470,89 +476,43 @@ public sealed class ProcessSampler : IDisposable
         bool tooSoon = _lastCpuTimestamp != 0 && _prevCpu.Count > 0 && elapsed < MinCpuSampleSeconds;
         bool haveBaseline = !tooSoon && _lastCpuTimestamp != 0 && _prevCpu.Count > 0 && elapsed > 0;
 
-        var next = new Dictionary<int, CpuBaseline>(procs.Length);
-        var lastCpu = new Dictionary<int, double>(procs.Length);
-        var names = new Dictionary<int, string>(procs.Length);
-        var list = new List<ProcessUsage>(procs.Length);
+        var next = new Dictionary<int, CpuBaseline>(procs.Count);
+        var lastCpu = new Dictionary<int, double>(procs.Count);
+        var names = new Dictionary<int, string>(procs.Count);
+        var list = new List<ProcessUsage>(procs.Count);
 
+        double totalCycles = haveBaseline ? TotalCycles(procs) : 0;
         foreach (var p in procs)
         {
-            try
+            double cpuPercent = 0;
+            if (totalCycles > 0 && _prevCpu.TryGetValue(p.Pid, out var b) && b.StartTicks == p.StartTicks)
             {
-                int pid;
-                string name;
-                try
-                {
-                    pid = p.Id;
-                    name = p.ProcessName;
-                }
-                catch
-                {
-                    continue; // process vanished or access denied at the identity level
-                }
-                if (pid <= 0 || string.Equals(name, "Idle", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue; // System Idle Process
-                }
-
-                double wsBytes = 0;
-                double privBytes = 0;
-                double? cpuSeconds = null;
-                long startTicks = 0;
-                try { wsBytes = p.WorkingSet64; } catch { /* protected / exited */ }
-                try { privBytes = p.PrivateMemorySize64; } catch { /* protected / exited */ }
-                try { cpuSeconds = p.TotalProcessorTime.TotalSeconds; } catch { /* protected / exited */ }
-                try { startTicks = p.StartTime.Ticks; } catch { /* protected / exited */ }
-
-                double cpuPercent = 0;
-                if (cpuSeconds is double cs)
-                {
-                    if (haveBaseline &&
-                        _prevCpu.TryGetValue(pid, out var b) &&
-                        string.Equals(b.Name, name, StringComparison.Ordinal) &&
-                        (b.StartTicks == 0 || startTicks == 0 || b.StartTicks == startTicks))
-                    {
-                        double delta = cs - b.CpuSeconds;
-                        if (delta > 0 && elapsed > 0)
-                        {
-                            cpuPercent = Math.Clamp(delta / (elapsed * cpuCount) * 100.0, 0.0, 100.0);
-                        }
-                    }
-                    next[pid] = new CpuBaseline(name, cs, startTicks);
-                }
-
-                if (tooSoon)
-                {
-                    // Too soon for a new delta: reuse the last computed percentage, keep the baseline.
-                    cpuPercent = _lastCpu.TryGetValue(pid, out var cached) ? cached : 0.0;
-                }
-
-                if (!double.IsFinite(wsBytes) || wsBytes < 0) wsBytes = 0;
-                if (!double.IsFinite(privBytes) || privBytes < 0) privBytes = 0;
-                cpuPercent = Math.Round(cpuPercent, 2);
-
-                names[pid] = name;
-                lastCpu[pid] = cpuPercent;
-                list.Add(new ProcessUsage
-                {
-                    Pid = pid,
-                    Name = name,
-                    DisplayName = FriendlyName(name),
-                    RamWorkingSetMb = Math.Round(wsBytes / Mb, 2),
-                    RamPrivateMb = Math.Round(privBytes / Mb, 2),
-                    CpuPercent = cpuPercent,
-                    GpuPercent = null,
-                    VramMb = null,
-                });
+                cpuPercent = Math.Clamp((p.Cycles - b.Cycles) / totalCycles * 100.0, 0.0, 100.0);
             }
-            catch
+            next[p.Pid] = new CpuBaseline(p.Name, p.Cycles, p.StartTicks);
+            // PID 0 is the idle process: its cycles are needed for the total, but it is not a load.
+            if (p.Pid == 0) continue;
+
+            if (tooSoon)
             {
-                // Never let one unlucky process break the whole sample.
+                // Too soon for a new delta: reuse the last computed percentage, keep the baseline.
+                cpuPercent = _lastCpu.TryGetValue(p.Pid, out var cached) ? cached : 0.0;
             }
-            finally
+            cpuPercent = Math.Round(cpuPercent, 2);
+
+            names[p.Pid] = p.Name;
+            lastCpu[p.Pid] = cpuPercent;
+            list.Add(new ProcessUsage
             {
-                try { p.Dispose(); } catch { /* ignore */ }
-            }
+                Pid = p.Pid,
+                Name = p.Name,
+                DisplayName = FriendlyName(p.Name),
+                RamWorkingSetMb = Math.Round(p.WorkingSet / Mb, 2),
+                RamPrivateMb = Math.Round(p.PrivateBytes / Mb, 2),
+                CpuPercent = cpuPercent,
+                GpuPercent = null,
+                VramMb = null,
+            });
         }
 
         if (!tooSoon)
@@ -575,6 +535,100 @@ public sealed class ProcessSampler : IDisposable
         });
         return list;
     }
+
+    private readonly record struct NativeProcess(int Pid, string Name, double Cycles, long StartTicks, long WorkingSet, long PrivateBytes);
+
+    private List<NativeProcess> ReadProcessesCore()
+    {
+        while (true)
+        {
+            if (_processBuffer == IntPtr.Zero) _processBuffer = Marshal.AllocHGlobal(_processBufferSize);
+            int status = NtQuerySystemInformation(SystemProcessInformation, _processBuffer, _processBufferSize, out int needed);
+            if (status == 0) break;
+            if (status != StatusInfoLengthMismatch || _processBufferSize > 64 * 1024 * 1024)
+                throw new InvalidOperationException("NtQuerySystemInformation 0x" + status.ToString("X8", CultureInfo.InvariantCulture));
+            Marshal.FreeHGlobal(_processBuffer);
+            _processBuffer = IntPtr.Zero;
+            _processBufferSize = Math.Max(needed, _processBufferSize) + 128 * 1024;
+        }
+
+        var list = new List<NativeProcess>(_prevCpu.Count + 16);
+        for (IntPtr entry = _processBuffer; ;)
+        {
+            var info = Marshal.PtrToStructure<SystemProcessEntry>(entry);
+            int pid = (int)info.UniqueProcessId;
+            string name = _prevCpu.TryGetValue(pid, out var known) && known.StartTicks == info.CreateTime
+                ? known.Name
+                : ProcessName(info, pid);
+            list.Add(new NativeProcess(pid, name, info.CycleTime, info.CreateTime,
+                (long)info.WorkingSetSize, (long)info.PrivatePageCount));
+            if (info.NextEntryOffset == 0) return list;
+            entry += (int)info.NextEntryOffset;
+        }
+    }
+
+    /// <summary>All cycles of all processors since the baseline: every process plus the idle one.</summary>
+    private double TotalCycles(List<NativeProcess> procs)
+    {
+        double total = 0;
+        foreach (var p in procs)
+        {
+            double before = _prevCpu.TryGetValue(p.Pid, out var b) && b.StartTicks == p.StartTicks ? b.Cycles : 0;
+            total += Math.Max(0, p.Cycles - before);
+        }
+        return total;
+    }
+
+    /// <summary>Same rule as Process.ProcessName: the file name without ".exe"; PID 4 has no image name.</summary>
+    private static string ProcessName(in SystemProcessEntry info, int pid)
+    {
+        string name = info.ImageNameLength > 0 ? Marshal.PtrToStringUni(info.ImageNameBuffer, info.ImageNameLength / 2) : "";
+        if (name.Length == 0) return pid == 4 ? "System" : pid.ToString(CultureInfo.InvariantCulture);
+        name = name[(name.LastIndexOf('\\') + 1)..];
+        return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+    }
+
+    private const int SystemProcessInformation = 5;
+    private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
+
+    /// <summary>Leading part of SYSTEM_PROCESS_INFORMATION; the thread array that follows is skipped.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SystemProcessEntry
+    {
+        public uint NextEntryOffset;
+        public uint NumberOfThreads;
+        public long WorkingSetPrivateSize;
+        public uint HardFaultCount;
+        public uint NumberOfThreadsHighWatermark;
+        public ulong CycleTime;
+        public long CreateTime;
+        public long UserTime;
+        public long KernelTime;
+        public ushort ImageNameLength;
+        public ushort ImageNameMaximumLength;
+        public IntPtr ImageNameBuffer;
+        public int BasePriority;
+        public IntPtr UniqueProcessId;
+        public IntPtr InheritedFromUniqueProcessId;
+        public uint HandleCount;
+        public uint SessionId;
+        public UIntPtr UniqueProcessKey;
+        public UIntPtr PeakVirtualSize;
+        public UIntPtr VirtualSize;
+        public uint PageFaultCount;
+        public UIntPtr PeakWorkingSetSize;
+        public UIntPtr WorkingSetSize;
+        public UIntPtr QuotaPeakPagedPoolUsage;
+        public UIntPtr QuotaPagedPoolUsage;
+        public UIntPtr QuotaPeakNonPagedPoolUsage;
+        public UIntPtr QuotaNonPagedPoolUsage;
+        public UIntPtr PagefileUsage;
+        public UIntPtr PeakPagefileUsage;
+        public UIntPtr PrivatePageCount;
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQuerySystemInformation(int systemInformationClass, IntPtr systemInformation, int systemInformationLength, out int returnLength);
 
     private static string FriendlyName(string name)
     {
@@ -788,6 +842,8 @@ public sealed class ProcessSampler : IDisposable
     private string ResolveProcessName(int pid)
     {
         if (_nameCache.TryGetValue(pid, out var name)) return name;
+        // The cache holds every live process, so an unknown PID has already exited: opening it would only throw.
+        if (_nameCache.Count > 0) return "";
         try
         {
             using var p = Process.GetProcessById(pid);

@@ -109,7 +109,7 @@ internal static class FanLhmDiscovery
     private static FanChannelBinding CreateBinding(IHardware hw, ISensor sensor, IControl control, string id)
     {
         double min = 0, max = 100;
-        string reason = "";
+        LocText reason = default;
         try
         {
             min = control.MinSoftwareValue;
@@ -117,18 +117,18 @@ internal static class FanLhmDiscovery
         }
         catch (Exception ex)
         {
-            reason = "не удалось прочитать диапазон значений: " + ex.Message;
+            reason = new LocText("не удалось прочитать диапазон значений: {0}", ex.Message);
         }
         if (!double.IsFinite(min)) min = 0;
         if (!double.IsFinite(max)) max = 100;
         min = Math.Clamp(min, 0, 100);
         max = Math.Clamp(max, 0, 100);
         if (max < min) max = min;
-        if (reason.Length == 0 && max <= min)
+        if (reason.IsEmpty && max <= min)
         {
-            reason = "некорректный диапазон значений LHM: " + min.ToString("0.##") + ".." + max.ToString("0.##") + "%";
+            reason = new LocText("некорректный диапазон значений LHM: {0:0.##}..{1:0.##}%", min, max);
         }
-        bool available = reason.Length == 0;
+        bool available = reason.IsEmpty;
 
         ISensor? rpm = null;
         try
@@ -170,7 +170,7 @@ internal static class FanLhmDiscovery
         if (b.Sensor != null)
         {
             try { info.CurrentPercent = TryValue(b.Sensor); }
-            catch (Exception ex) { info.LastError = "ошибка чтения датчика: " + ex.Message; }
+            catch (Exception ex) { info.LastError = new LocText("ошибка чтения датчика: {0}", ex.Message); }
         }
         if (b.RpmSensor != null)
         {

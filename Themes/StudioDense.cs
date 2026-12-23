@@ -16,56 +16,58 @@ internal sealed record DenseItem(string Label, string Value, Color ValueColor, C
 /// </summary>
 internal static class StudioDense
 {
-
-    private static string L(string ru, string en, string zh) => Loc.Language == "zh" ? zh : Loc.Language == "en" ? en : ru;
-
     private static List<DenseItem> Build(SensorSnapshot s, AppSettings cfg, StudioLook k)
     {
         var items = new List<DenseItem>();
-        string gb = L("ГБ", "GB", "GB");
-        string watt = L("Вт", "W", "W");
         foreach (var metric in cfg.MetricOrder)
         {
             if (!Enum.TryParse<MetricKind>(metric, out var kind) || !cfg.IsEnabled(kind)) continue;
             switch (kind)
             {
                 case MetricKind.GpuLoad:
-                    items.Add(new(L("ГП · ЗАГРУЗКА", "GPU · LOAD", "显卡负载"), s.GpuOk ? Fmt.N(Math.Round(s.GpuLoad)) + "%" : "—", s.GpuOk ? k.Text : k.Dim, k.Tone(0)));
+                    items.Add(new(Loc.T("ГП · ЗАГРУЗКА"), s.GpuOk ? Fmt.N(Math.Round(s.GpuLoad)) + "%" : "—", s.GpuOk ? k.Text : k.Dim, k.Tone(0)));
                     break;
                 case MetricKind.GpuTemp:
-                    items.Add(new(L("ГП · ТЕМП.", "GPU · TEMP", "显卡温度"), s.GpuOk ? Fmt.N(s.GpuTemp) + "°C" : "—", s.GpuOk ? Painter.TempColor(s.GpuTemp) : k.Dim, k.Tone(0)));
+                    items.Add(new(Loc.T("ГП · ТЕМП."), s.GpuTempOk ? Fmt.N(s.GpuTemp) + "°C" : "—", s.GpuTempOk ? Painter.TempColor(s.GpuTemp) : k.Dim, k.Tone(0)));
                     break;
                 case MetricKind.GpuHotspot:
-                    items.Add(new(L("ГП · HOTSPOT", "GPU · HOTSPOT", "显卡热点"), s.GpuHotspotC.HasValue ? Fmt.N(s.GpuHotspotC.Value) + "°C" : "—", s.GpuHotspotC.HasValue ? Painter.TempColor(s.GpuHotspotC.Value) : k.Dim, k.Tone(6)));
+                    items.Add(new(Loc.T("ГП · HOTSPOT"), s.GpuHotspotC.HasValue ? Fmt.N(s.GpuHotspotC.Value) + "°C" : "—", s.GpuHotspotC.HasValue ? Painter.TempColor(s.GpuHotspotC.Value) : k.Dim, k.Tone(6)));
                     break;
                 case MetricKind.GpuMemory:
-                    items.Add(new(L("ВИДЕОПАМЯТЬ", "VRAM", "显存"), s.GpuOk && s.GpuMemTotalMb > 0 ? $"{Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0")} {gb}" : "—", s.GpuOk && s.GpuMemTotalMb > 0 ? k.Text : k.Dim, k.Tone(0)));
+                    items.Add(new(Loc.T("ВИДЕОПАМЯТЬ"), s.GpuOk && s.GpuMemTotalMb > 0 ? Loc.Format("{0} ГБ", Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0")) : "—", s.GpuOk && s.GpuMemTotalMb > 0 ? k.Text : k.Dim, k.Tone(0)));
                     break;
                 case MetricKind.GpuPower:
-                    items.Add(new(L("ГП · МОЩНОСТЬ", "GPU · POWER", "显卡功耗"), s.GpuPowerW > 0 ? $"{Fmt.N(s.GpuPowerW)} {watt}" : "—", s.GpuPowerW > 0 ? k.Text : k.Dim, Painter.Col(251, 146, 60)));
+                    items.Add(new(Loc.T("ГП · МОЩНОСТЬ"), s.GpuPowerW > 0 ? Loc.Format("{0} Вт", Fmt.N(s.GpuPowerW)) : "—", s.GpuPowerW > 0 ? k.Text : k.Dim, Painter.Col(251, 146, 60)));
                     break;
                 case MetricKind.CpuLoad:
-                    items.Add(new(L("ЦП · ЗАГРУЗКА", "CPU · LOAD", "处理器负载"), Fmt.N(Math.Round(s.CpuLoad)) + "%", k.Text, k.Tone(1)));
+                    items.Add(new(Loc.T("ЦП · ЗАГРУЗКА"), Fmt.N(Math.Round(s.CpuLoad)) + "%", k.Text, k.Tone(1)));
                     break;
                 case MetricKind.CpuTemp:
-                    items.Add(new(L("ЦП · ТЕМП.", "CPU · TEMP", "处理器温度"), s.CpuTempC.HasValue ? Fmt.N(s.CpuTempC.Value) + "°C" : "—", s.CpuTempC.HasValue ? Painter.TempColor(s.CpuTempC.Value) : k.Dim, k.Tone(1)));
+                    items.Add(new(Loc.T("ЦП · ТЕМП."), s.CpuTempC.HasValue ? Fmt.N(s.CpuTempC.Value) + "°C" : "—", s.CpuTempC.HasValue ? Painter.TempColor(s.CpuTempC.Value) : k.Dim, k.Tone(1)));
                     break;
                 case MetricKind.CpuCores:
                     double avg = s.CpuCores.Length > 0 ? s.CpuCores.Average() : s.CpuLoad;
-                    items.Add(new(L("ЦП · ЯДРА", "CPU · CORES", "核心负载"), Fmt.N(Math.Round(avg)) + "%", k.Text, k.Horizon ? k.Accent2 : k.Tone(2), DenseVisual.Cores, s.CpuCores.Length > 0 ? s.CpuCores : null));
+                    items.Add(new(Loc.T("ЦП · ЯДРА"), Fmt.N(Math.Round(avg)) + "%", k.Text, k.Horizon ? k.Accent2 : k.Tone(2), DenseVisual.Cores, s.CpuCores.Length > 0 ? s.CpuCores : null));
                     break;
                 case MetricKind.RamUsage:
-                    items.Add(new(L("ОЗУ · ЗАНЯТО", "RAM · USED", "内存占用"), Fmt.N(Math.Round(s.RamLoadPercent)) + "%", k.Text, k.Tone(2)));
+                    items.Add(new(Loc.T("ОЗУ · ЗАНЯТО"), Fmt.N(Math.Round(s.RamLoadPercent)) + "%", k.Text, k.Tone(2)));
                     break;
                 case MetricKind.RamSpeed:
                     string sp = s.RamSpeedText.Replace(" MT/s", "", StringComparison.OrdinalIgnoreCase);
-                    items.Add(new(L("ОЗУ · MT/S", "RAM · MT/S", "内存 · MT/S"), string.IsNullOrWhiteSpace(sp) ? "—" : sp, string.IsNullOrWhiteSpace(sp) ? k.Dim : k.Text, k.Tone(2)));
+                    items.Add(new(Loc.T("ОЗУ · MT/S"), string.IsNullOrWhiteSpace(sp) ? "—" : sp, string.IsNullOrWhiteSpace(sp) ? k.Dim : k.Text, k.Tone(2)));
                     break;
                 case MetricKind.Fps:
                     items.Add(new("FPS", s.FpsOk ? Fmt.N(Math.Round(s.Fps)) : "—", s.FpsOk ? k.Text : k.Dim, k.Tone(3)));
                     break;
                 case MetricKind.MoboTemp:
-                    items.Add(new(L("ПЛАТА · ТЕМП.", "BOARD · TEMP", "主板温度"), s.BoardTempC.HasValue ? Fmt.N(s.BoardTempC.Value) + "°C" : "—", s.BoardTempC.HasValue ? Painter.TempColor(s.BoardTempC.Value) : k.Dim, k.Tone(5)));
+                    items.Add(new(Loc.T("ПЛАТА · ТЕМП."), s.BoardTempC.HasValue ? Fmt.N(s.BoardTempC.Value) + "°C" : "—", s.BoardTempC.HasValue ? Painter.TempColor(s.BoardTempC.Value) : k.Dim, k.Tone(5)));
+                    break;
+                case MetricKind.Network:
+                    items.Add(new(Loc.T("СЕТЬ · МБИТ/С"), s.NetOk ? $"↓{Fmt.N(s.NetDownMbps, "0.#")} ↑{Fmt.N(s.NetUpMbps, "0.#")}" : "—", s.NetOk ? k.Text : k.Dim, k.Tone(1)));
+                    break;
+                case MetricKind.Ping:
+                    Color pCol = !s.PingOk || !s.PingMs.HasValue ? k.Dim : s.PacketLossPercent >= 3 || s.PingMs.Value >= 120 ? k.Bad : s.PingMs.Value >= 65 ? k.Warn : k.Good;
+                    items.Add(new(Loc.T("ПИНГ"), s.PingOk && s.PingMs.HasValue ? Loc.Format("{0} мс", Fmt.N(Math.Round(s.PingMs.Value))) : "—", pCol, k.Tone(3)));
                     break;
             }
         }
@@ -78,7 +80,7 @@ internal static class StudioDense
             if (cfg.IsEnabled(MetricKind.SsdLoad))
                 items.Add(new($"{letter} · SSD", disk.ActivityPercent.HasValue ? Fmt.N(Math.Round(disk.ActivityPercent.Value)) + "%" : "—", disk.ActivityPercent.HasValue ? (disk.ActivityPercent.Value >= 85 ? k.Warn : k.Text) : k.Dim, accent));
             if (cfg.IsEnabled(MetricKind.SsdTemp))
-                items.Add(new($"{letter} · {L("ТЕМП.", "TEMP", "温度")}", disk.TempC.HasValue ? Fmt.N(disk.TempC.Value) + "°C" : "—", disk.TempC.HasValue ? Painter.TempColor(disk.TempC.Value) : k.Dim, accent));
+                items.Add(new(letter + " · " + Loc.T("ТЕМП."), disk.TempC.HasValue ? Fmt.N(disk.TempC.Value) + "°C" : "—", disk.TempC.HasValue ? Painter.TempColor(disk.TempC.Value) : k.Dim, accent));
         }
         // Порядок дисковых датчиков сохраняет порядок пользователя: активность раньше температуры,
         // если обе включены; это единый компактный список без пустых плиток.
@@ -147,7 +149,9 @@ internal static class StudioDense
         {
             p.Dc.DrawEllipse(Painter.Br(StudioDraw.A(item.Accent, 235)), null, new Point(left + 2.2, top + labelSize * 0.62), Math.Max(1.25, labelSize * 0.2), Math.Max(1.25, labelSize * 0.2));
         }
-        p.DrawText(item.Label, left + dotSpace, top, labelSize, Painter.Br(labelColor), FontWeights.Bold, "Segoe UI", innerW - dotSpace);
+        // Длинный перевод сначала мельчает и только потом обрезается многоточием.
+        double textSize = StudioDraw.FitSize(p, item.Label, innerW - dotSpace, labelSize, Math.Min(labelSize, 5.6), FontWeights.Bold, "Segoe UI");
+        p.DrawText(item.Label, left + dotSpace, top + (labelSize - textSize) * 0.66, textSize, Painter.Br(labelColor), FontWeights.Bold, "Segoe UI", innerW - dotSpace);
 
         if (item.Visual == DenseVisual.Cores && item.Cores is { Length: > 0 } cores && h >= 58)
         {

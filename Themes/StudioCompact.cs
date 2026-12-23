@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using SysPulse.Services;
@@ -37,30 +38,35 @@ internal static class StudioCompact
         public double ClockX, ClockW, ContentRight;
     }
 
-    private static Metrics Read(AppSettings cfg) => new()
+    private static Metrics Read(AppSettings cfg)
     {
-        Fps = cfg.IsEnabled(MetricKind.Fps),
-        GpuLoad = cfg.IsEnabled(MetricKind.GpuLoad), GpuTemp = cfg.CompactShowTemps && cfg.IsEnabled(MetricKind.GpuTemp),
-        CpuLoad = cfg.IsEnabled(MetricKind.CpuLoad), CpuTemp = cfg.CompactShowTemps && cfg.IsEnabled(MetricKind.CpuTemp),
-    };
+        if (cfg.PotatoMode) return new Metrics { Fps = cfg.IsEnabled(MetricKind.Fps) };
+        return new Metrics
+        {
+            Fps = cfg.IsEnabled(MetricKind.Fps),
+            GpuLoad = cfg.IsEnabled(MetricKind.GpuLoad), GpuTemp = cfg.CompactShowTemps && cfg.IsEnabled(MetricKind.GpuTemp),
+            CpuLoad = cfg.IsEnabled(MetricKind.CpuLoad), CpuTemp = cfg.CompactShowTemps && cfg.IsEnabled(MetricKind.CpuTemp),
+        };
+    }
 
     private static string GpuMain(SensorSnapshot s, Metrics m)
     {
         if (m.GpuLoad) return s.GpuOk ? Fmt.N(Math.Round(s.GpuLoad)) + "%" : "—";
-        return m.GpuTemp && s.GpuOk ? Fmt.N(s.GpuTemp) + "°C" : "—";
+        return m.GpuTemp && s.GpuTempOk ? Fmt.N(s.GpuTemp) + "°C" : "—";
     }
     private static string CpuMain(SensorSnapshot s, Metrics m)
     {
         if (m.CpuLoad) return Fmt.N(Math.Round(s.CpuLoad)) + "%";
         return m.CpuTemp && s.CpuTempC.HasValue ? Fmt.N(s.CpuTempC.Value) + "°C" : "—";
     }
-    private static string GpuTempText(SensorSnapshot s) => s.GpuOk ? Fmt.N(s.GpuTemp) + "°" : "—";
+    private static string GpuTempText(SensorSnapshot s) => s.GpuTempOk ? Fmt.N(s.GpuTemp) + "°" : "—";
     private static string CpuTempText(SensorSnapshot s) => s.CpuTempC.HasValue ? Fmt.N(s.CpuTempC.Value) + "°" : "—";
     private static string FpsMain(SensorSnapshot s) => s.FpsOk ? Fmt.N(Math.Round(s.Fps)) : "—";
     private static string DeviceLabel(WirelessBatteryInfo device) => Loc.T(device.DeviceKind switch
     {
         "keyboard" => "КЛАВИАТУРА",
         "headphones" => "НАУШНИКИ",
+        "gamepad" => "ГЕЙМПАД",
         _ => "МЫШЬ",
     });
 
@@ -169,8 +175,8 @@ internal static class StudioCompact
             DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, "gpu", k.Horizon ? k.Accent : k.Tone(0));
             string main = GpuMain(s, m);
             string? sec = m.GpuLoad && m.GpuTemp ? GpuTempText(s) : null;
-            Color mainColor = m.GpuLoad ? (s.GpuOk ? k.Text : k.Dim) : (s.GpuOk ? Painter.TempColor(s.GpuTemp) : k.Dim);
-            Color? secColor = sec != null ? (s.GpuOk ? Painter.TempColor(s.GpuTemp) : k.Dim) : null;
+            Color mainColor = m.GpuLoad ? (s.GpuOk ? k.Text : k.Dim) : (s.GpuTempOk ? Painter.TempColor(s.GpuTemp) : k.Dim);
+            Color? secColor = sec != null ? (s.GpuTempOk ? Painter.TempColor(s.GpuTemp) : k.Dim) : null;
             DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, main, sec, "GPU", mainColor, k.Horizon ? k.Accent : k.Tone(0), secColor, lay.TempFont, lay.TempGap);
             x += lay.GpuW + lay.Gap;
         }
@@ -204,7 +210,7 @@ internal static class StudioCompact
         {
             double chipH = Math.Clamp(h * 0.34, 18, 21);
             p.RoundRect(StudioDraw.Gradient(StudioDraw.A(k.Accent2, (byte)(k.Light ? 24 : 30)), StudioDraw.A(k.Accent, (byte)(k.Light ? 18 : 24)), 25), Painter.Br(StudioDraw.A(k.Accent, (byte)(k.Light ? 135 : 125))), 1, lay.ClockX, cy - chipH / 2, lay.ClockW, chipH, chipH * 0.32);
-            p.DrawTextCenteredIn(s.Time.ToString("HH:mm:ss"), lay.ClockX + lay.ClockW / 2, cy - 0.1, Math.Clamp(h * 0.165, 9.0, 10.0), Painter.Br(k.Text), FontWeights.Bold, "Bahnschrift", lay.ClockW - 4);
+            p.DrawTextCenteredIn(s.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture), lay.ClockX + lay.ClockW / 2, cy - 0.1, Math.Clamp(h * 0.165, 9.0, 10.0), Painter.Br(k.Text), FontWeights.Bold, "Bahnschrift", lay.ClockW - 4);
         }
     }
 
@@ -263,7 +269,7 @@ internal static class StudioCompact
             p.Dc.DrawLine(pen, new Point(cx, by + bh), new Point(cx, by + bh + tile * 0.075));
             p.Dc.DrawLine(pen, new Point(bx + bw * 0.32, by + bh + tile * 0.075), new Point(bx + bw * 0.68, by + bh + tile * 0.075));
         }
-        else if (kind is "mouse" or "keyboard" or "headphones")
+        else if (kind is "mouse" or "keyboard" or "headphones" or "gamepad")
         {
             // В компактной полоске устройство узнаётся по своей форме: мышь, клавиатура или наушники.
             StudioDraw.DrawDeviceIcon(p, kind, ink, cx, cyy + 0.3);

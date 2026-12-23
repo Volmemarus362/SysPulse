@@ -17,7 +17,7 @@ public partial class SettingsWindow : Window
     public void PrepareForEmbedding()
     {
         IsEmbedded = true;
-        Title = "SysPulse — Настройки";
+        Title = Loc.T("SysPulse — Настройки");
         // В едином окне убираем внутреннюю «рамку в рамке» и её дублирующий заголовок.
         RootFrame.Margin = new Thickness(0);
         RootFrame.CornerRadius = new CornerRadius(0);
@@ -45,8 +45,10 @@ public partial class SettingsWindow : Window
     private sealed record MetricRowControls(CheckBox Check, Button First, Button Up, Button Down, Button Last);
     private readonly Dictionary<MetricKind, MetricRowControls> _rows = new();
     private readonly Dictionary<string, Button> _themeCards = new();
+    private readonly Dictionary<string, Button> _langButtons = new();
     private readonly DispatcherTimer _hidTimer;
     private bool _loading = true;
+    private (LocText Text, bool Active, bool Busy) _helperState = ("Помощник не запущен", false, false);
 
     public SettingsWindow(AppSettings settings, Action onChanged, Action onRequestHelper, IReadOnlyList<DiskMeta>? disks = null)
     {
@@ -55,6 +57,7 @@ public partial class SettingsWindow : Window
         _onRequestHelper = onRequestHelper;
         _disks = disks ?? Array.Empty<DiskMeta>();
         InitializeComponent();
+        BuildLanguageButtons();
         _hidTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _hidTimer.Tick += (_, _) => UpdateHidStatus();
         _hidTimer.Start();
@@ -248,18 +251,41 @@ public partial class SettingsWindow : Window
         _onChanged();
     }
 
+    private void BuildLanguageButtons()
+    {
+        if (LanguageButtonsPanel == null) return;
+        LanguageButtonsPanel.Children.Clear();
+        _langButtons.Clear();
+        foreach (var (id, shortCode, nativeName) in Loc.Languages)
+        {
+            var btn = new Button
+            {
+                Style = (Style)FindResource("SegmentButton"),
+                Content = shortCode,
+                ToolTip = nativeName,
+                Height = 32,
+                Padding = new Thickness(2, 0, 2, 0),
+                FontSize = 11,
+                Margin = new Thickness(2.5),
+                Tag = id,
+            };
+            btn.Click += Language_Click;
+            _langButtons[id] = btn;
+            LanguageButtonsPanel.Children.Add(btn);
+        }
+    }
+
     private void UpdateLanguageButtons()
     {
-        Button[] buttons = { LangRuButton, LangEnButton, LangZhButton };
         var onBg = ActiveFill();
         var onBorder = new SolidColorBrush(Color.FromRgb(125, 211, 252));
         var offBg = new SolidColorBrush(Color.FromRgb(16, 26, 43));
         var offBorder = new SolidColorBrush(Color.FromRgb(35, 51, 72));
         var offFg = new SolidColorBrush(Color.FromRgb(203, 216, 234));
         var onFg = new SolidColorBrush(Color.FromRgb(6, 18, 28));
-        foreach (var button in buttons)
+        foreach (var (id, button) in _langButtons)
         {
-            bool active = string.Equals(button.Tag as string, Loc.Language, StringComparison.OrdinalIgnoreCase);
+            bool active = string.Equals(id, Loc.Language, StringComparison.OrdinalIgnoreCase);
             button.Background = active ? onBg : offBg;
             button.BorderBrush = active ? onBorder : offBorder;
             button.Foreground = active ? onFg : offFg;
@@ -295,6 +321,7 @@ public partial class SettingsWindow : Window
         "fps" => Color.FromRgb(16, 185, 129),
         "storage" => Color.FromRgb(71, 95, 125),
         "board" => Color.FromRgb(244, 63, 94),
+        "network" => Color.FromRgb(6, 182, 212),
         _ => Color.FromRgb(71, 95, 125),
     };
 
@@ -306,6 +333,7 @@ public partial class SettingsWindow : Window
         "fps" => Color.FromRgb(13, 148, 136),
         "storage" => Color.FromRgb(100, 116, 139),
         "board" => Color.FromRgb(225, 29, 72),
+        "network" => Color.FromRgb(37, 99, 235),
         _ => Color.FromRgb(100, 116, 139),
     };
 
@@ -464,6 +492,8 @@ public partial class SettingsWindow : Window
         if (_loading) return;
         if (sender is not CheckBox { Tag: MetricKind kind } check) return;
         _settings.SetEnabled(kind, check.IsChecked == true);
+        // Плитка пинга без самого измерения всегда была бы пустой, поэтому включаем их вместе.
+        if (kind == MetricKind.Ping && check.IsChecked == true) _settings.PingEnabled = true;
         _onChanged();
     }
 
@@ -534,7 +564,7 @@ public partial class SettingsWindow : Window
     private static string DiskCaption(DiskMeta disk)
     {
         string letter = string.IsNullOrWhiteSpace(disk.Letter) ? disk.Letters : disk.Letter;
-        if (string.IsNullOrWhiteSpace(letter)) return string.IsNullOrWhiteSpace(disk.Model) ? $"Disk {disk.Index}" : disk.Model;
+        if (string.IsNullOrWhiteSpace(letter)) return string.IsNullOrWhiteSpace(disk.Model) ? Loc.Format("Диск {0}", disk.Index) : disk.Model;
         string drive = letter.Contains(':') ? letter : letter + ":";
         return $"{drive}   {disk.Model}";
     }
@@ -653,18 +683,16 @@ public partial class SettingsWindow : Window
     {
         if (_loading || AutoStartCheck == null) return;
         bool wanted = AutoStartCheck.IsChecked == true;
-        bool applied = AutoStartService.SetEnabled(wanted, out string? error);
+        bool applied = AutoStartService.SetEnabled(wanted, out LocText error);
         _settings.AutoStart = AutoStartService.IsEnabled();
         if (!applied)
         {
             _loading = true;
-            AutoStartCheck.IsChecked = AutoStartService.IsEnabled();
+            AutoStartCheck.IsChecked = _settings.AutoStart;
             _loading = false;
-            MessageBox.Show(this, error ?? Loc.T("Не удалось изменить автозапуск:\n"), "SysPulse",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
         }
         _onChanged();
+        if (!applied) MessageBox.Show(Window.GetWindow(AutoStartCheck) ?? this, error, "SysPulse", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     private void CreateShortcut_Click(object sender, RoutedEventArgs e)
@@ -677,7 +705,7 @@ public partial class SettingsWindow : Window
         }
         else
         {
-            CreateShortcutStatusText.Text = Loc.T("Не удалось создать ярлык: ") + (error ?? "unknown error");
+            CreateShortcutStatusText.Text = Loc.Format("Не удалось создать ярлык: {0}", error);
             CreateShortcutStatusText.Foreground = new SolidColorBrush(Color.FromRgb(251, 113, 133));
             CreateShortcutStatusText.ToolTip = null;
         }
@@ -700,6 +728,10 @@ public partial class SettingsWindow : Window
     private void HelperButton_Click(object sender, RoutedEventArgs e) => _onRequestHelper();
 
     /// <summary>Синхронизирует переключатели после изменения настроек из трея.</summary>
+    /// <summary>Сочетание клавиш настраивается, поэтому подпись показывает действующее, а не заводское.</summary>
+    private void UpdateClickThroughLabel() =>
+        ClickThroughCheck.Content = Loc.T("Клик-сквозь") + (_settings.HotkeysEnabled ? $"  ({_settings.HotkeyClickThrough})" : "");
+
     public void SyncTogglesFromSettings()
     {
         _loading = true;
@@ -708,6 +740,7 @@ public partial class SettingsWindow : Window
             TopmostCheck.IsChecked = _settings.Topmost;
             ShowClockCheck.IsChecked = _settings.ShowClock;
             ClickThroughCheck.IsChecked = _settings.ClickThrough;
+            UpdateClickThroughLabel();
             CompactCheck.IsChecked = _settings.Compact;
             CompactTempsCheck.IsChecked = _settings.CompactShowTemps;
             HideTongueCheck.IsChecked = _settings.HideTongueEnabled;
@@ -726,18 +759,14 @@ public partial class SettingsWindow : Window
         }
     }
 
-    /// <summary>Вызывается приложением, чтобы показать состояние повышенного помощника.</summary>
-    public void SetHelperStatus(string text, bool active)
+    /// <summary>Вызывается приложением, чтобы показать состояние повышенного помощника. Последнее состояние переживает смену языка.</summary>
+    public void SetHelperState(LocText text, bool active, bool busy)
     {
+        _helperState = (text, active, busy);
         HelperStatusText.Text = text;
         HelperStatusText.Foreground = new SolidColorBrush(active ? Color.FromRgb(52, 211, 153) : Color.FromRgb(124, 141, 163));
-        HelperButton.Content = Loc.T(active ? "Остановить помощника" : "Запустить с правами администратора");
-    }
-
-    public void SetHelperBusy(string buttonText)
-    {
-        HelperButton.Content = buttonText;
-        HelperButton.IsEnabled = buttonText != Loc.T("Запуск…");
+        HelperButton.Content = Loc.T(busy ? "Запуск…" : active ? "Остановить помощника" : "Запустить с правами администратора");
+        HelperButton.IsEnabled = !busy;
     }
 
     /// <summary>Переводит все подписи окна настроек и перестраивает динамические списки.</summary>
@@ -750,6 +779,9 @@ public partial class SettingsWindow : Window
             HeaderTitleText.Text = Loc.T("Настройки SysPulse");
             HeaderSubtitleText.Text = Loc.T("Изменения применяются сразу — виджет обновляется на лету");
             CloseButton.ToolTip = Loc.T("Закрыть (Esc)");
+            if (LanguageTitleText != null) LanguageTitleText.Text = Loc.T("ЯЗЫК ИНТЕРФЕЙСА");
+            if (HidTitleText != null) HidTitleText.Text = Loc.T("БЕСПРОВОДНАЯ ПЕРИФЕРИЯ · HID");
+            if (ShowHidCheck != null) ShowHidCheck.Content = Loc.T("Показывать заряд HID-батареи в окне мониторинга");
             MetricsTitleText.Text = Loc.T("ПОКАЗАТЕЛИ");
             MetricsHintText.Text = Loc.T("галочка — показывать · стрелки — порядок");
             FormatTitleText.Text = Loc.T("ФОРМАТ ОТОБРАЖЕНИЯ");
@@ -761,7 +793,7 @@ public partial class SettingsWindow : Window
             BehaviorTitleText.Text = Loc.T("ПОВЕДЕНИЕ");
             TopmostCheck.Content = Loc.T("Поверх всех окон");
             ShowClockCheck.Content = Loc.T("Показывать часы в шапке виджета");
-            ClickThroughCheck.Content = Loc.T("Клик-сквозь  (Ctrl+Alt+L)");
+            UpdateClickThroughLabel();
             CompactCheck.Content = Loc.T("Компактная полоска: FPS · ГП · ЦП");
             CompactCheck.ToolTip = Loc.T("Оставляет название и краткую сводку. Стрелка в заголовке разворачивает виджет обратно");
             CompactTempsCheck.Content = Loc.T("Температуры ГП и ЦП в компактной полоске");
@@ -781,8 +813,8 @@ public partial class SettingsWindow : Window
             DisksTitleText.Text = Loc.T("НАКОПИТЕЛИ · ЧТО ПОКАЗЫВАТЬ");
             HelperTitleText.Text = Loc.T("ПОМОЩНИК ДАТЧИКОВ");
             HelperInfoText.Text = Loc.T("Это сам SysPulse, запущенный отдельно с правами администратора. Без этих прав Windows не отдаёт температуру процессора, платы и SSD, а также FPS в играх. Нажмите кнопку — подтвердите запрос UAC, и показатели появятся.");
-            HelperButton.Content = Loc.T("Запустить с правами администратора");
-            HelperStatusText.Text = Loc.T("Помощник не запущен");
+            SetHelperState(_helperState.Text, _helperState.Active, _helperState.Busy);
+            UpdateHidStatus();
             UpdateFormatButtons();
             UpdateScalePresentation();
             UpdatePollButtons();
@@ -814,10 +846,9 @@ public partial class SettingsWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
-        {
-            Close();
-            e.Handled = true;
-        }
+        if (e.Key != Key.Escape) return;
+        if (IsEmbedded) EmbeddedCloseRequested?.Invoke();
+        else Close();
+        e.Handled = true;
     }
 }

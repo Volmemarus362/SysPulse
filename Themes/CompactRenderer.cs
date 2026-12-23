@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using Color = System.Windows.Media.Color;
@@ -118,7 +119,7 @@ public static class CompactRenderer
             geo.Freeze();
             p.Dc.DrawGeometry(null, pulse, geo);
             p.DrawText("SysPulse", 52, 10.5, 15.5, Painter.Br(pal.Text), FontWeights.SemiBold, "Segoe UI");
-            p.DrawText(Loc.T("Клик-сквозь · Ctrl+Alt+L"), 52.5, 29.5, 7.0, Painter.Br(Painter.WithAlpha(pal.Muted, 225)), FontWeights.SemiBold, "Segoe UI", 116);
+            p.DrawText(WidgetTheme.ClickThroughHint(cfg), 52.5, 29.5, 7.0, Painter.Br(Painter.WithAlpha(pal.Muted, 225)), FontWeights.SemiBold, "Segoe UI", 116);
         }
 
         void DrawMetrics()
@@ -151,7 +152,7 @@ public static class CompactRenderer
             p.RoundRect(Painter.Br(Painter.WithAlpha(pal.Accent, 26)), Painter.Br(Painter.WithAlpha(pal.Accent, 86)), 1, hb.X, hb.Y - dy, 24, 24, 8);
             p.Dc.DrawLine(Painter.Stroke(Painter.Br(pal.Accent), 1.8), new Point(hb.X + 8, hb.Y - dy + 12), new Point(hb.X + 16, hb.Y - dy + 12));
         }
-        p.DrawTextRight(s.Time.ToString("HH:mm:ss"), usableEnd, 33.5, 9.4, Painter.Br(pal.Muted), FontWeights.Normal, "Bahnschrift");
+        p.DrawTextRight(s.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture), usableEnd, 33.5, 9.4, Painter.Br(pal.Muted), FontWeights.Normal, "Bahnschrift");
         dc.Pop();
     }
 

@@ -71,34 +71,32 @@ public static class ShortcutService
         }
     }
 
-    /// <summary>Создаёт или обновляет ярлык SysPulse.lnk, ведущий на текущий исполняемый файл.</summary>
-    public static bool EnsureDesktopShortcut(out string? shortcutPath, out string? error)
+    /// <summary>
+    /// Перенастраивает существующий ярлык SysPulse.lnk, если программы по его адресу больше нет (её перенесли или обновили).
+    /// Удалённый пользователем ярлык не возвращает и рабочий ярлык на другую копию не трогает.
+    /// </summary>
+    public static void RepairDesktopShortcut()
     {
-        shortcutPath = null; error = null;
+        string path = Path.Combine(DesktopFolder, "SysPulse.lnk");
+        if (!File.Exists(path)) return;
+        string? target = null;
+        object? shell = null, link = null;
         try
         {
-            string exe = Environment.ProcessPath ?? "";
-            string path = Path.Combine(DesktopFolder, "SysPulse.lnk");
-            shortcutPath = path;
-            if (File.Exists(path))
-            {
-                try
-                {
-                    Type? t = Type.GetTypeFromProgID("WScript.Shell");
-                    if (t != null)
-                    {
-                        object shell = Activator.CreateInstance(t)!;
-                        object link = t.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { path })!;
-                        string? target = link.GetType().InvokeMember("TargetPath", System.Reflection.BindingFlags.GetProperty, null, link, null) as string;
-                        Marshal.FinalReleaseComObject(link); Marshal.FinalReleaseComObject(shell);
-                        if (string.Equals(Path.GetFullPath(target ?? ""), Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase)) return true;
-                    }
-                }
-                catch { }
-            }
-            return TryCreateDesktopShortcut(out shortcutPath, out error);
+            Type? t = Type.GetTypeFromProgID("WScript.Shell");
+            if (t == null) return;
+            shell = Activator.CreateInstance(t)!;
+            link = t.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { path })!;
+            target = link.GetType().InvokeMember("TargetPath", System.Reflection.BindingFlags.GetProperty, null, link, null) as string;
         }
-        catch (Exception ex) { error = ex.Message; Log("automatic creation failed: " + ex.Message); return false; }
+        catch (Exception ex) { Log("shortcut check failed: " + ex.Message); return; }
+        finally
+        {
+            if (link != null) Marshal.FinalReleaseComObject(link);
+            if (shell != null) Marshal.FinalReleaseComObject(shell);
+        }
+        if (!string.IsNullOrWhiteSpace(target) && File.Exists(target)) return;
+        TryCreateDesktopShortcut(out _, out _);
     }
 
     public static bool TryCreateDesktopShortcut(out string? shortcutPath, out string? error)
@@ -109,11 +107,11 @@ public static class ShortcutService
         {
             string? exe = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
-                throw new InvalidOperationException("Cannot locate SysPulse.exe");
+                throw new LocException("Не удалось определить путь к SysPulse.exe.");
 
             string folder = DesktopFolder;
             if (string.IsNullOrWhiteSpace(folder))
-                throw new InvalidOperationException("Cannot locate the user's Desktop folder");
+                throw new LocException("Windows не сообщила, где находится рабочий стол.");
 
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, "SysPulse.lnk");
@@ -164,7 +162,7 @@ public static class ShortcutService
             }
 
             if (!File.Exists(path))
-                throw new IOException("Shortcut file was not created");
+                throw new LocException("Windows не дала записать ярлык на рабочий стол.");
             Log("success: " + path);
             shortcutPath = path!;
             return true;

@@ -16,10 +16,16 @@ namespace SysPulse.Services.Fans;
 public sealed class FanControlClient : IDisposable
 {
     private readonly SemaphoreSlim _io = new(1, 1);
+    private readonly string _pipeName;
     private NamedPipeClientStream? _pipe;
     private FanLineReader? _reader;
     private volatile bool _connected;
     private int _disposed;
+
+    public FanControlClient(string pipeName = FanProtocol.ControlPipeName)
+    {
+        _pipeName = string.IsNullOrWhiteSpace(pipeName) ? FanProtocol.ControlPipeName : pipeName;
+    }
 
     public bool IsConnected => _connected && _pipe != null;
 
@@ -32,7 +38,7 @@ public sealed class FanControlClient : IDisposable
         try
         {
             DisconnectCore();
-            var pipe = new NamedPipeClientStream(".", FanProtocol.ControlPipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             try
             {
                 await pipe.ConnectAsync(timeoutMs, ct).ConfigureAwait(false);
@@ -59,7 +65,7 @@ public sealed class FanControlClient : IDisposable
         if (request == null) throw new ArgumentNullException(nameof(request));
         string payload = JsonSerializer.Serialize(request, FanProtocol.Json);
         if (Encoding.UTF8.GetByteCount(payload) > FanProtocol.MaxRequestBytes)
-            throw new InvalidOperationException("Команда превышает допустимый размер.");
+            throw new LocException("Команда превышает допустимый размер.");
 
         await _io.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -67,7 +73,7 @@ public sealed class FanControlClient : IDisposable
             var pipe = _pipe;
             var reader = _reader;
             if (pipe == null || reader == null || !_connected)
-                throw new IOException("Канал управления вентиляторами не подключён.");
+                throw new LocException("Канал управления вентиляторами не подключён");
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(3) : timeout);
@@ -78,26 +84,26 @@ public sealed class FanControlClient : IDisposable
                 if (line == null)
                 {
                     DisconnectCore();
-                    throw new IOException("Помощник закрыл канал управления вентиляторами.");
+                    throw new LocException("Помощник закрыл канал управления вентиляторами.");
                 }
                 var response = JsonSerializer.Deserialize<FanCommandResponse>(line, FanProtocol.Json);
                 if (response == null)
                 {
                     DisconnectCore();
-                    throw new IOException("Пустой ответ помощника в канале управления вентиляторами.");
+                    throw new LocException("Пустой ответ помощника в канале управления вентиляторами.");
                 }
                 return response;
             }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
             {
                 DisconnectCore();
-                throw new TimeoutException("Помощник не ответил на команду вентиляторов вовремя.");
+                throw new LocException("Помощник не ответил на команду вентиляторов вовремя.", ex);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or ObjectDisposedException or JsonException or NotSupportedException)
             {
                 DisconnectCore();
                 if (ex is IOException) throw;
-                throw new IOException("Ошибка канала управления вентиляторами: " + ex.Message, ex);
+                throw new LocException(new LocText("Ошибка канала управления вентиляторами: {0}", ex.Message), ex);
             }
         }
         finally

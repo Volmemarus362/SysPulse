@@ -23,6 +23,7 @@ public sealed class GpuReading
     // --- Вентиляторы ---
     public int FanCount;
     public double FanRpm;
+    public bool FanRpmKnown;
     public double FanMinPercent = NvmlSensor.FanPercentMin, FanMaxPercent = NvmlSensor.FanPercentMax;
     /// <summary>Проценты каждого вентилятора (если NVML их вернул); пустой массив, если данные недоступны.</summary>
     public double[] FanPercents = Array.Empty<double>();
@@ -63,14 +64,17 @@ public sealed class GpuReading
 /// </para>
 /// <para>Методы чтения телеметрии никогда не меняют скорость вентиляторов — для этого есть только явные SetFanManual/SetFanAuto.</para>
 /// </summary>
-public sealed class NvmlSensor : IDisposable
+public sealed class NvmlSensor : IGpuFanDevice
 {
     public const int FanPercentMin = 0;
     public const int FanPercentMax = 100;
 
     // NVML error codes (nvmlReturn_t)
     private const int NvmlSuccess = 0;
-    private const int NvmlErrorNoPermission = 4;
+    // Коды, после которых сессия NVML больше не оживёт сама: её нужно открыть заново.
+    private const int NvmlUninitialized = 1, NvmlInvalidArgument = 2, NvmlDriverNotLoaded = 9, NvmlGpuIsLost = 15,
+        NvmlLibRmVersionMismatch = 18, NvmlUnknown = 999;
+    public const int NoPermission = 4;
     private const int NvmlErrorFunctionNotFound = 13;
 
     // nvmlTemperatureSensors_t
@@ -111,7 +115,7 @@ public sealed class NvmlSensor : IDisposable
     private bool _everInitialized;
     private bool _available;
     private GpuHealth _health = GpuHealth.Unavailable;
-    private string _status = "";
+    private LocText _status;
     private string _name = "";
     private string _driverVersion = "";
     private string _libraryPath = "";
@@ -123,7 +127,7 @@ public sealed class NvmlSensor : IDisposable
     public bool Available { get { lock (_sync) return _available; } }
 
     /// <summary>Диагностический текст (последняя ошибка NVML или "ok"), пригодный для показа в UI.</summary>
-    public string Status { get { lock (_sync) return _status; } }
+    public LocText Status { get { lock (_sync) return _status; } }
 
     /// <summary>Имя GPU (последнее успешно прочитанное; сохраняется во время восстановления).</summary>
     public string Name { get { lock (_sync) return _name; } }
@@ -320,9 +324,9 @@ public sealed class NvmlSensor : IDisposable
                     }
                 }
 
-                string message;
+                LocText message;
                 if (count <= 0) message = "вентиляторы не найдены или не поддерживаются";
-                else if (!manualApi) message = "nvmlDeviceSetFanSpeed_v2 отсутствует в nvml.dll";
+                else if (!manualApi) message = MissingInNvml("nvmlDeviceSetFanSpeed_v2");
                 else if (!autoApi) message = "возврат в автоматический режим (SetDefaultFanSpeed_v2 / SetFanControlPolicy) не поддерживается";
                 else if (max <= min) message = "некорректный диапазон скоростей вентиляторов";
                 else message = "управление вентиляторами доступно (для изменения нужны права администратора)";
@@ -358,14 +362,14 @@ public sealed class NvmlSensor : IDisposable
             try
             {
                 if (_disposed) return new FanCommandResult(false, "сенсор остановлен", null);
-                if (!EnsureReadableLocked()) return new FanCommandResult(false, _status, null);
+                if (!EnsureWritableLocked()) return new FanCommandResult(false, _status, null);
                 var api = _api!;
                 IntPtr dev = _device;
 
                 int count = ReadFanCount(api, dev);
                 if (count <= 0) return new FanCommandResult(false, "управление вентиляторами не поддерживается: вентиляторы не найдены", null);
                 var setSpeed = api.SetFanSpeedV2;
-                if (setSpeed == null) return new FanCommandResult(false, "nvmlDeviceSetFanSpeed_v2 отсутствует в nvml.dll", null);
+                if (setSpeed == null) return new FanCommandResult(false, MissingInNvml("nvmlDeviceSetFanSpeed_v2"), null);
 
                 (int min, int max) = ReadFanRange(api, dev);
                 int target = Math.Clamp(percent, FanPercentMin, FanPercentMax);
@@ -376,13 +380,12 @@ public sealed class NvmlSensor : IDisposable
                     int rc = setSpeed(dev, fan, (uint)target);
                     if (rc != NvmlSuccess)
                     {
-                        string msg = $"nvmlDeviceSetFanSpeed_v2 (вентилятор {fan}): {Error(api, rc)}";
-                        if (rc == NvmlErrorNoPermission) msg += " — требуются права администратора";
-                        if (fan > 0) msg += $"; уже изменено вентиляторов: {fan} из {count}";
+                        var msg = WithPermissionHint(new LocText("nvmlDeviceSetFanSpeed_v2 (вентилятор {0}): {1}", fan + 1, Error(api, rc)), rc);
+                        if (fan > 0) msg = LocText.Join("; ", new[] { msg, new LocText("уже изменено вентиляторов: {0} из {1}", fan, count) });
                         return new FanCommandResult(false, msg, null) { ErrorCode = rc };
                     }
                 }
-                return new FanCommandResult(true, $"скорость вентиляторов установлена: {target}% (вентиляторов: {count})", target);
+                return new FanCommandResult(true, new LocText("скорость вентиляторов установлена: {0}% (вентиляторов: {1})", target, count), target);
             }
             catch (Exception ex)
             {
@@ -402,7 +405,7 @@ public sealed class NvmlSensor : IDisposable
             try
             {
                 if (_disposed) return new FanCommandResult(false, "сенсор остановлен", null) { Auto = true };
-                if (!EnsureReadableLocked()) return new FanCommandResult(false, _status, null) { Auto = true };
+                if (!EnsureWritableLocked()) return new FanCommandResult(false, _status, null) { Auto = true };
                 var api = _api!;
                 IntPtr dev = _device;
 
@@ -411,7 +414,7 @@ public sealed class NvmlSensor : IDisposable
                 var setDefault = api.SetDefaultFanSpeedV2;
                 var setPolicy = api.SetFanControlPolicy;
                 if (setDefault == null && setPolicy == null)
-                    return new FanCommandResult(false, "nvmlDeviceSetDefaultFanSpeed_v2 и nvmlDeviceSetFanControlPolicy отсутствуют в nvml.dll", null) { Auto = true };
+                    return new FanCommandResult(false, MissingInNvml("nvmlDeviceSetDefaultFanSpeed_v2, nvmlDeviceSetFanControlPolicy"), null) { Auto = true };
 
                 int restored = 0;
                 int lastError = 0;
@@ -436,9 +439,8 @@ public sealed class NvmlSensor : IDisposable
                 if (restored == count)
                     return new FanCommandResult(true, "автоматическое управление вентиляторами восстановлено", null) { Auto = true };
 
-                string message = $"не удалось вернуть автоматический режим: {count - restored} из {count} вентиляторов: {Error(api, lastError)}";
-                if (lastError == NvmlErrorNoPermission) message += " — требуются права администратора";
-                return new FanCommandResult(false, message, null) { ErrorCode = lastError, Auto = true };
+                var message = new LocText("не удалось вернуть автоматический режим: {0} из {1} вентиляторов: {2}", count - restored, count, Error(api, lastError));
+                return new FanCommandResult(false, WithPermissionHint(message, lastError), null) { ErrorCode = lastError, Auto = true };
             }
             catch (Exception ex)
             {
@@ -447,10 +449,90 @@ public sealed class NvmlSensor : IDisposable
         }
     }
 
-    /// <summary>
-    /// Удобная обёртка: auto=true — <see cref="SetFanAuto"/> (percent игнорируется), auto=false — <see cref="SetFanManual"/>.
-    /// </summary>
+    public bool? IsFanAuto()
+    {
+        lock (_sync)
+        {
+            try
+            {
+                if (_disposed || _api?.GetFanControlPolicy is not { } getPolicy || _device == IntPtr.Zero) return null;
+                int count = ReadFanCount(_api, _device);
+                for (uint fan = 0; fan < count; fan++)
+                {
+                    if (getPolicy(_device, fan, out uint policy) != NvmlSuccess) return null;
+                    if (policy != NvmlFanPolicyTemperatureControlled) return false;
+                }
+                return count > 0 ? true : null;
+            }
+            catch { return null; }
+        }
+    }
+
+    /// <summary>Удобная обёртка: auto=true — <see cref="SetFanAuto"/> (percent игнорируется), auto=false — <see cref="SetFanManual"/>.</summary>
     public FanCommandResult TrySetFanPercent(int percent, bool auto) => auto ? SetFanAuto() : SetFanManual(percent);
+
+    /// <summary>
+    /// Установить лимит мощности GPU в ваттах (nvmlDeviceSetPowerManagementLimit).
+    /// Значение строго ограничивается [PowerMinW, PowerMaxW]. Требует прав администратора.
+    /// </summary>
+    public FanCommandResult SetPowerLimitWatts(double watts)
+    {
+        lock (_sync)
+        {
+            try
+            {
+                if (_disposed) return new FanCommandResult(false, "сенсор остановлен", null);
+                if (!EnsureWritableLocked()) return new FanCommandResult(false, _status, null);
+                var api = _api!;
+                IntPtr dev = _device;
+                if (api.SetPowerLimit == null)
+                    return new FanCommandResult(false, MissingInNvml("nvmlDeviceSetPowerManagementLimit"), null);
+
+                double minW = 50, maxW = 1000;
+                if (api.GetPowerLimitConstraints != null && api.GetPowerLimitConstraints(dev, out uint minMw, out uint maxMw) == NvmlSuccess && maxMw > minMw)
+                {
+                    minW = minMw / 1000.0;
+                    maxW = maxMw / 1000.0;
+                }
+                double clampedW = Math.Clamp(watts, minW, maxW);
+                uint targetMw = (uint)Math.Round(clampedW * 1000.0);
+                int rc = api.SetPowerLimit(dev, targetMw);
+                if (rc != NvmlSuccess)
+                {
+                    var msg = WithPermissionHint(new LocText("nvmlDeviceSetPowerManagementLimit: {0}", Error(api, rc)), rc);
+                    return new FanCommandResult(false, msg, null) { ErrorCode = rc };
+                }
+                return new FanCommandResult(true, new LocText("Лимит мощности GPU установлен: {0} Вт", (int)Math.Round(clampedW)), (int)Math.Round(clampedW));
+            }
+            catch (Exception ex)
+            {
+                return new FanCommandResult(false, ExceptionText(ex), null);
+            }
+        }
+    }
+
+    /// <summary>Сбросить лимит мощности GPU к заводскому значению (PowerDefaultW).</summary>
+    public FanCommandResult ResetPowerLimitDefault()
+    {
+        lock (_sync)
+        {
+            try
+            {
+                if (_disposed) return new FanCommandResult(false, "сенсор остановлен", null) { Auto = true };
+                if (!EnsureWritableLocked()) return new FanCommandResult(false, _status, null) { Auto = true };
+                var api = _api!;
+                IntPtr dev = _device;
+                if (api.GetPowerDefaultLimit == null || api.GetPowerDefaultLimit(dev, out uint defMw) != NvmlSuccess || defMw == 0)
+                    return new FanCommandResult(false, "не удалось прочитать штатный лимит мощности GPU", null) { Auto = true };
+                var res = SetPowerLimitWatts(defMw / 1000.0);
+                return res with { Auto = true, Message = res.Ok ? new LocText("Лимит мощности сброшен к штатному: {0} Вт", (int)Math.Round(defMw / 1000.0)) : res.Message };
+            }
+            catch (Exception ex)
+            {
+                return new FanCommandResult(false, ExceptionText(ex), null) { Auto = true };
+            }
+        }
+    }
 
     public void Dispose()
     {
@@ -466,6 +548,20 @@ public sealed class NvmlSensor : IDisposable
     }
 
     // ------------------------------------------------------------------ восстановление / инициализация
+
+    /// <summary>
+    /// То же перед записью. После обновления или сброса драйвера прежняя сессия мертва, а в помощнике
+    /// её никто не читает, поэтому сначала проверяем её дешёвым запросом и при потере сразу открываем новую.
+    /// </summary>
+    private bool EnsureWritableLocked()
+    {
+        if (!EnsureReadableLocked()) return false;
+        int rc = _api!.GetTemperature(_device, 0, out _);
+        if (rc is not (NvmlUninitialized or NvmlInvalidArgument or NvmlDriverNotLoaded or NvmlGpuIsLost or NvmlLibRmVersionMismatch or NvmlUnknown))
+            return true;
+        ReleaseSessionLocked();
+        return ReconnectLocked();
+    }
 
     private bool EnsureReadableLocked()
     {
@@ -492,7 +588,7 @@ public sealed class NvmlSensor : IDisposable
 
         IntPtr lib = IntPtr.Zero;
         string libPath = "";
-        string loadError = "";
+        LocText loadError = default;
         foreach (string candidate in LibraryCandidates)
         {
             try
@@ -500,7 +596,7 @@ public sealed class NvmlSensor : IDisposable
                 bool isPath = candidate.IndexOf(Path.DirectorySeparatorChar) >= 0 || candidate.IndexOf(Path.AltDirectorySeparatorChar) >= 0;
                 if (isPath && !File.Exists(candidate))
                 {
-                    if (loadError.Length == 0) loadError = candidate + " не найден";
+                    if (loadError.IsEmpty) loadError = new LocText("{0} не найден", candidate);
                     continue;
                 }
                 IntPtr h = NativeLibrary.Load(candidate);
@@ -508,11 +604,11 @@ public sealed class NvmlSensor : IDisposable
             }
             catch (Exception ex)
             {
-                if (loadError.Length == 0) loadError = candidate + ": " + ex.Message;
+                if (loadError.IsEmpty) loadError = new LocText("{0}: {1}", candidate, ex.Message);
             }
         }
         if (lib == IntPtr.Zero)
-            return ScheduleFailureLocked("nvml.dll не загружена: " + (loadError.Length > 0 ? loadError : "не найдена"));
+            return ScheduleFailureLocked(loadError.IsEmpty ? "nvml.dll не найдена" : new LocText("nvml.dll не загружена: {0}", loadError));
 
         _library = lib;
         _libraryPath = libPath;
@@ -521,7 +617,7 @@ public sealed class NvmlSensor : IDisposable
         if (api == null)
         {
             ReleaseSessionLocked();
-            return ScheduleFailureLocked("в nvml.dll отсутствуют функции: " + missing);
+            return ScheduleFailureLocked(MissingInNvml(missing));
         }
         _api = api;
 
@@ -607,7 +703,7 @@ public sealed class NvmlSensor : IDisposable
     }
 
     /// <summary>Планирует следующую попытку восстановления с экспоненциальной задержкой. Возвращает false.</summary>
-    private bool ScheduleFailureLocked(string reason)
+    private bool ScheduleFailureLocked(LocText reason)
     {
         _recoveryAttempts = Math.Max(1, _recoveryAttempts + 1);
         int seconds = _recoveryAttempts <= 5 ? 1 << (_recoveryAttempts - 1) : MaxBackoffSeconds;
@@ -617,12 +713,16 @@ public sealed class NvmlSensor : IDisposable
         _device = IntPtr.Zero;
         _health = _everInitialized ? GpuHealth.Recovering : GpuHealth.Unavailable;
 
-        string prefix = _health == GpuHealth.Recovering
-            ? $"NVML: восстановление (попытка {_recoveryAttempts}, следующая через {seconds} с)"
-            : $"NVML недоступна (попытка {_recoveryAttempts}, следующая через {seconds} с)";
-        _status = prefix + ": " + reason;
+        _status = _health == GpuHealth.Recovering
+            ? new LocText("NVML: восстановление (попытка {0}, следующая через {1} с): {2}", _recoveryAttempts, seconds, reason)
+            : new LocText("NVML недоступна (попытка {0}, следующая через {1} с): {2}", _recoveryAttempts, seconds, reason);
         return false;
     }
+
+    private static LocText MissingInNvml(string functions) => new("в nvml.dll отсутствуют функции: {0}", functions);
+
+    private static LocText WithPermissionHint(LocText message, int code) =>
+        code == NoPermission ? new LocText("{0} — требуются права администратора", message) : message;
 
     private void FailReadLocked(NvmlApi api, string function, int code)
     {
@@ -671,7 +771,7 @@ public sealed class NvmlSensor : IDisposable
                     var info = new FanSpeedInfo { Version = FanSpeedInfoVersion, Fan = i };
                     if (api.GetFanSpeedRpm(dev, ref info) == NvmlSuccess) { rpmSum += info.Speed; rpmCount++; }
                 }
-                if (rpmCount > 0) g.FanRpm = rpmSum / rpmCount;
+                if (rpmCount > 0) { g.FanRpm = rpmSum / rpmCount; g.FanRpmKnown = true; }
             }
 
             if (api.GetMinMaxFanSpeed != null && api.GetMinMaxFanSpeed(dev, out uint minS, out uint maxS) == NvmlSuccess)
@@ -825,6 +925,7 @@ public sealed class NvmlSensor : IDisposable
 
             // Необязательные функции: отсутствие в старой nvml.dll допустимо.
             GetPowerLimit = Export<DevicePowerLimitFn>(library, "nvmlDeviceGetPowerManagementLimit"),
+            SetPowerLimit = Export<DeviceSetPowerLimitFn>(library, "nvmlDeviceSetPowerManagementLimit"),
             GetPowerDefaultLimit = Export<DevicePowerLimitFn>(library, "nvmlDeviceGetPowerManagementDefaultLimit"),
             GetPowerLimitConstraints = Export<DevicePowerLimitConstraintsFn>(library, "nvmlDeviceGetPowerManagementLimitConstraints"),
             GetEnforcedPowerLimit = Export<DevicePowerLimitFn>(library, "nvmlDeviceGetEnforcedPowerLimit"),
@@ -844,6 +945,7 @@ public sealed class NvmlSensor : IDisposable
             SetFanSpeedV2 = Export<DeviceSetFanSpeedV2Fn>(library, "nvmlDeviceSetFanSpeed_v2"),
             SetDefaultFanSpeedV2 = Export<DeviceSetDefaultFanSpeedV2Fn>(library, "nvmlDeviceSetDefaultFanSpeed_v2"),
             SetFanControlPolicy = Export<DeviceSetFanControlPolicyFn>(library, "nvmlDeviceSetFanControlPolicy"),
+            GetFanControlPolicy = Export<DeviceGetFanControlPolicyFn>(library, "nvmlDeviceGetFanControlPolicy_v2"),
             GetDriverVersion = Export<SystemGetDriverVersionFn>(library, "nvmlSystemGetDriverVersion"),
         };
     }
@@ -958,6 +1060,9 @@ public sealed class NvmlSensor : IDisposable
     private delegate int DevicePowerLimitFn(IntPtr device, out uint limit);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int DeviceSetPowerLimitFn(IntPtr device, uint limit);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int DevicePowerLimitConstraintsFn(IntPtr device, out uint minLimit, out uint maxLimit);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -995,6 +1100,8 @@ public sealed class NvmlSensor : IDisposable
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int DeviceSetFanControlPolicyFn(IntPtr device, uint fan, uint policy);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int DeviceGetFanControlPolicyFn(IntPtr device, uint fan, out uint policy);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int SystemGetDriverVersionFn([Out] byte[] version, uint length);
@@ -1016,6 +1123,7 @@ public sealed class NvmlSensor : IDisposable
         public ErrorStringFn? ErrorString;
 
         public DevicePowerLimitFn? GetPowerLimit;
+        public DeviceSetPowerLimitFn? SetPowerLimit;
         public DevicePowerLimitFn? GetPowerDefaultLimit;
         public DevicePowerLimitConstraintsFn? GetPowerLimitConstraints;
         public DevicePowerLimitFn? GetEnforcedPowerLimit;
@@ -1038,6 +1146,7 @@ public sealed class NvmlSensor : IDisposable
         public DeviceSetFanSpeedV2Fn? SetFanSpeedV2;
         public DeviceSetDefaultFanSpeedV2Fn? SetDefaultFanSpeedV2;
         public DeviceSetFanControlPolicyFn? SetFanControlPolicy;
+        public DeviceGetFanControlPolicyFn? GetFanControlPolicy;
 
         public SystemGetDriverVersionFn? GetDriverVersion;
     }

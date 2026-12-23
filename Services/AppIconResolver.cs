@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Management;
@@ -9,38 +10,55 @@ using System.Windows.Media.Imaging;
 namespace SysPulse.Services;
 
 /// <summary>
-/// Достаёт значок исполняемого файла активного приложения по имени процесса из PresentMon.
-/// Результат заморожен и безопасен для передачи из фонового потока мониторинга в UI.
+/// Потокобезопасный резолвер значка исполняемого файла активного приложения.
+/// Результат заморожен (Frozen) и безопасен для передачи из фонового потока мониторинга в UI.
+/// Медленный WMI-фолбэк выполняется асинхронно, чтобы не тормозить тик MonitorService.
 /// </summary>
 internal static class AppIconResolver
 {
-    private static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxEntries = 64;
+    /// <summary>Неудача не навсегда: процесс мог только запускаться. Но и опрашивать его каждый тик незачем.</summary>
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(30);
+    private static readonly ConcurrentDictionary<string, (ImageSource? Icon, long AtMs)> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, byte> PendingWmi = new(StringComparer.OrdinalIgnoreCase);
 
     public static ImageSource? Resolve(string? processName, string? exeHint = null)
     {
         if (string.IsNullOrWhiteSpace(processName)) return null;
-        string key = processName.Trim();
-        if (Cache.TryGetValue(key, out var cached)) return cached;
+        // Разные игры часто называются одинаково (game.exe, launcher.exe), поэтому при известном пути ключ — путь.
+        bool byPath = !string.IsNullOrWhiteSpace(exeHint);
+        string key = byPath ? exeHint!.Trim() : processName.Trim();
+        if (Cache.TryGetValue(key, out var cached) && (cached.Icon != null || Environment.TickCount64 - cached.AtMs < RetryAfter.TotalMilliseconds))
+            return cached.Icon;
+        if (byPath) return Store(key, File.Exists(key) ? Extract(key) : null);
 
+        var found = FromRunningProcess(key);
+        if (found != null) return Store(key, found);
+        // Путь напрямую не получен — WMI-фолбэк идёт в фоне, не блокируя тик MonitorService.
+        if (PendingWmi.TryAdd(key, 1)) _ = Task.Run(() => ResolveViaWmi(key));
+        return null;
+    }
+
+    private static ImageSource? Store(string key, ImageSource? icon)
+    {
+        if (Cache.Count >= MaxEntries) Cache.Clear();
+        Cache[key] = (icon, Environment.TickCount64);
+        return icon;
+    }
+
+    private static ImageSource? FromRunningProcess(string name)
+    {
         ImageSource? found = null;
         try
         {
-            // Помощник уже знает PID активного приложения и передаёт точный путь к exe.
-            if (!string.IsNullOrWhiteSpace(exeHint) && File.Exists(exeHint))
-                found = Extract(exeHint);
-            foreach (var process in Process.GetProcessesByName(key))
+            foreach (var process in Process.GetProcessesByName(name))
             {
-                if (found != null) break;
                 using (process)
                 {
+                    if (found != null) continue;
                     try
                     {
-                        string exe = process.MainModule?.FileName ?? "";
-                        if (!string.IsNullOrWhiteSpace(exe) && File.Exists(exe))
-                        {
-                            found = Extract(exe);
-                            if (found != null) break;
-                        }
+                        if (process.MainModule?.FileName is { Length: > 0 } exe && File.Exists(exe)) found = Extract(exe);
                     }
                     catch
                     {
@@ -48,42 +66,36 @@ internal static class AppIconResolver
                     }
                 }
             }
-
-            // В некоторых окружениях (ограниченный токен/песочница) список процессов .NET
-            // не содержит чужих приложений. WMI в таком случае всё равно отдаёт путь к exe.
-            if (found == null)
-            {
-                string safe = key.Replace("\\", "\\\\").Replace("'", "\\'");
-                using var searcher = new ManagementObjectSearcher(
-                    $"SELECT ExecutablePath FROM Win32_Process WHERE Name = '{safe}.exe'");
-                foreach (ManagementObject item in searcher.Get())
-                {
-                    try
-                    {
-                        string exe = item["ExecutablePath"] as string ?? "";
-                        if (exe.Length > 0 && File.Exists(exe))
-                        {
-                            found = Extract(exe);
-                            if (found != null) break;
-                        }
-                    }
-                    finally
-                    {
-                        item.Dispose();
-                    }
-                }
-            }
         }
         catch
         {
-            // Нет прав/процесс уже завершился — виджет просто покажет имя без иконки.
+            // Список процессов недоступен — виджет просто покажет имя без иконки.
         }
-
-        if (Cache.Count >= 32) Cache.Clear();
-        Cache[key] = found;
         return found;
     }
 
+    private static void ResolveViaWmi(string key)
+    {
+        ImageSource? found = null;
+        try
+        {
+            string safe = key.Replace("\\", "\\\\").Replace("'", "\\'");
+            using var searcher = new ManagementObjectSearcher($"SELECT ExecutablePath FROM Win32_Process WHERE Name = '{safe}.exe'");
+            foreach (ManagementObject item in searcher.Get())
+            {
+                using (item)
+                {
+                    if (found == null && item["ExecutablePath"] is string { Length: > 0 } exe && File.Exists(exe)) found = Extract(exe);
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            Store(key, found);
+            PendingWmi.TryRemove(key, out _);
+        }
+    }
     private static ImageSource? Extract(string exePath)
     {
         try

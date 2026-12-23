@@ -18,6 +18,9 @@ public static class FanProtocol
     /// <summary>Имя локального именованного канала команд (создаёт повышенный помощник).</summary>
     public const string ControlPipeName = "SysPulse.Fans.Control.v1";
 
+    /// <summary>Отдельный канал команд GPU (NVML Power Limit / GPU Fan), не конкурирующий с LHM-сессией.</summary>
+    public const string GpuControlPipeName = "SysPulse.Gpu.Control.v1";
+
     public const int Version = 1;
 
     /// <summary>Максимальный размер одной JSON-строки запроса (байты).</summary>
@@ -38,6 +41,9 @@ public static class FanProtocol
     /// <summary>Гистерезис по проценту для пресетов (не переприменять, пока цель не отклонилась на эту величину).</summary>
     public const double DefaultHysteresisPercent = 4.0;
 
+    /// <summary>Ниже этого процента вентиляторы корпуса и процессора не опускаются: часть моделей на меньших оборотах останавливается.</summary>
+    public const double MinimumManualPercent = 20.0;
+
     public const int MaxTargetsPerCommand = 32;
     public const int MaxChannelIdLength = 128;
     public const int WatchdogTickMs = 100;
@@ -56,9 +62,11 @@ public static class FanProtocol
 /// <summary>Запрос к повышенному помощнику. Одна строка JSON = один запрос.</summary>
 public sealed class FanCommandRequest
 {
-    /// <summary>hello | status | heartbeat | ping | apply | set_auto | release.</summary>
+    /// <summary>hello | status | heartbeat | ping | apply | set_auto | release | gpu_power_limit | gpu_fan.</summary>
     public string Cmd { get; set; } = "";
     public string? Channel { get; set; }
+    public double? Percent { get; set; }
+    public double? Watts { get; set; }
     public List<FanTarget>? Targets { get; set; }
     public string? ClientVersion { get; set; }
     public int? Protocol { get; set; }
@@ -76,11 +84,15 @@ public sealed class FanCommandResponse
 {
     public bool Ok { get; set; }
     public string Cmd { get; set; } = "";
-    public string Error { get; set; } = "";
+    /// <summary>Пояснение для пользователя: ключ и аргументы, переводятся уже в основном процессе.</summary>
+    public LocText Error { get; set; }
     public int Protocol { get; set; }
     public bool Overheat { get; set; }
     /// <summary>Непустая причина, если с прошлого ответа помощник выполнил аварийный возврат в Auto (сообщается один раз).</summary>
     public string SafetyResetReason { get; set; } = "";
+    /// <summary>Кулер GPU сейчас держит помощник (только в ответах канала GPU); false — им управляет прошивка.</summary>
+    public bool GpuFanOwned { get; set; }
+    public int? GpuFanPercent { get; set; }
     public double? CpuTempC { get; set; }
     public double? GpuTempC { get; set; }
     public double? MaxTempC { get; set; }
@@ -92,12 +104,13 @@ public sealed class FanCommandResponse
 /// <summary>
 /// Строгий разбор запроса на стороне помощника: только известные команды и поля,
 /// без дублей, без лишних/null-полей, проценты — конечные числа 0..100, каналы — короткие идентификаторы.
+/// Пояснения об ошибках — технические, на английском: из интерфейса SysPulse такие запросы не возникают.
 /// </summary>
 internal static class FanCommandParser
 {
     private static readonly HashSet<string> AllowedProperties = new(StringComparer.Ordinal)
     {
-        "cmd", "channel", "percent", "targets", "clientVersion", "protocol",
+        "cmd", "channel", "percent", "watts", "targets", "clientVersion", "protocol",
     };
 
     private static readonly HashSet<string> TargetProperties = new(StringComparer.Ordinal) { "channel", "percent" };
@@ -108,7 +121,7 @@ internal static class FanCommandParser
         error = "";
         if (string.IsNullOrWhiteSpace(line))
         {
-            error = "пустая команда";
+            error = "empty command";
             return false;
         }
         JsonDocument doc;
@@ -123,7 +136,7 @@ internal static class FanCommandParser
         }
         catch (JsonException)
         {
-            error = "некорректный JSON";
+            error = "invalid JSON";
             return false;
         }
         using (doc)
@@ -131,7 +144,7 @@ internal static class FanCommandParser
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
-                error = "ожидается JSON-объект";
+                error = "JSON object expected";
                 return false;
             }
             var props = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
@@ -139,47 +152,62 @@ internal static class FanCommandParser
             {
                 if (!AllowedProperties.Contains(p.Name))
                 {
-                    error = "неизвестное поле: " + p.Name;
+                    error = "unknown field: " + p.Name;
                     return false;
                 }
                 if (!props.TryAdd(p.Name, p.Value))
                 {
-                    error = "дублирующееся поле: " + p.Name;
+                    error = "duplicate field: " + p.Name;
                     return false;
                 }
             }
             if (!props.TryGetValue("cmd", out var cmdEl) || cmdEl.ValueKind != JsonValueKind.String)
             {
-                error = "поле cmd обязательно и должно быть строкой";
+                error = "cmd is required and must be a string";
                 return false;
             }
             string cmd = cmdEl.GetString() ?? "";
             if (cmd != "hello" && cmd != "status" && cmd != "heartbeat" && cmd != "ping"
-                && cmd != "apply" && cmd != "set_auto" && cmd != "release")
+                && cmd != "apply" && cmd != "set_auto" && cmd != "release"
+                && cmd != "gpu_power_limit" && cmd != "gpu_fan")
             {
-                error = "неизвестная команда";
+                error = "unknown command";
                 return false;
             }
             switch (cmd)
             {
                 case "apply":
-                    if (props.ContainsKey("channel") || props.ContainsKey("percent"))
+                    if (props.ContainsKey("channel") || props.ContainsKey("percent") || props.ContainsKey("watts"))
                     {
-                        error = "для apply используйте targets";
+                        error = "apply takes targets";
                         return false;
                     }
                     break;
                 case "set_auto":
-                    if (props.ContainsKey("percent") || props.ContainsKey("targets"))
+                    if (props.ContainsKey("percent") || props.ContainsKey("targets") || props.ContainsKey("watts"))
                     {
-                        error = "лишние поля для set_auto";
+                        error = "unexpected fields for set_auto";
+                        return false;
+                    }
+                    break;
+                case "gpu_power_limit":
+                    if (props.ContainsKey("channel") || props.ContainsKey("percent") || props.ContainsKey("targets"))
+                    {
+                        error = "unexpected fields for gpu_power_limit";
+                        return false;
+                    }
+                    break;
+                case "gpu_fan":
+                    if (props.ContainsKey("channel") || props.ContainsKey("watts") || props.ContainsKey("targets"))
+                    {
+                        error = "unexpected fields for gpu_fan";
                         return false;
                     }
                     break;
                 default:
-                    if (props.ContainsKey("channel") || props.ContainsKey("percent") || props.ContainsKey("targets"))
+                    if (props.ContainsKey("channel") || props.ContainsKey("percent") || props.ContainsKey("targets") || props.ContainsKey("watts"))
                     {
-                        error = "лишние поля для " + cmd;
+                        error = "unexpected fields for " + cmd;
                         return false;
                     }
                     break;
@@ -190,13 +218,13 @@ internal static class FanCommandParser
             {
                 if (cv.ValueKind != JsonValueKind.String)
                 {
-                    error = "clientVersion должен быть строкой";
+                    error = "clientVersion must be a string";
                     return false;
                 }
                 clientVersion = cv.GetString();
                 if (clientVersion != null && clientVersion.Length > 64)
                 {
-                    error = "clientVersion слишком длинный";
+                    error = "clientVersion is too long";
                     return false;
                 }
             }
@@ -205,12 +233,12 @@ internal static class FanCommandParser
             {
                 if (pr.ValueKind != JsonValueKind.Number || !pr.TryGetInt32(out int pv))
                 {
-                    error = "protocol должен быть целым числом";
+                    error = "protocol must be an integer";
                     return false;
                 }
                 if (pv != FanProtocol.Version)
                 {
-                    error = "несовместимая версия протокола";
+                    error = "incompatible protocol version";
                     return false;
                 }
                 protocol = pv;
@@ -221,13 +249,13 @@ internal static class FanCommandParser
             {
                 if (!props.TryGetValue("targets", out var tg) || tg.ValueKind != JsonValueKind.Array)
                 {
-                    error = "apply требует массив targets";
+                    error = "apply requires a targets array";
                     return false;
                 }
                 int count = tg.GetArrayLength();
                 if (count < 1 || count > FanProtocol.MaxTargetsPerCommand)
                 {
-                    error = "targets: недопустимое количество";
+                    error = "targets: invalid count";
                     return false;
                 }
                 var list = new List<FanTarget>(count);
@@ -236,7 +264,7 @@ internal static class FanCommandParser
                 {
                     if (item.ValueKind != JsonValueKind.Object)
                     {
-                        error = "targets: ожидается объект";
+                        error = "targets: object expected";
                         return false;
                     }
                     string? ch = null;
@@ -246,19 +274,19 @@ internal static class FanCommandParser
                     {
                         if (!TargetProperties.Contains(p.Name))
                         {
-                            error = "targets: неизвестное поле " + p.Name;
+                            error = "targets: unknown field " + p.Name;
                             return false;
                         }
                         if (p.Name == "channel")
                         {
                             if (haveCh)
                             {
-                                error = "targets: дублирующееся поле channel";
+                                error = "targets: duplicate field channel";
                                 return false;
                             }
                             if (p.Value.ValueKind != JsonValueKind.String)
                             {
-                                error = "targets.channel должен быть строкой";
+                                error = "targets.channel must be a string";
                                 return false;
                             }
                             ch = p.Value.GetString();
@@ -268,12 +296,12 @@ internal static class FanCommandParser
                         {
                             if (havePct)
                             {
-                                error = "targets: дублирующееся поле percent";
+                                error = "targets: duplicate field percent";
                                 return false;
                             }
                             if (!TryParsePercent(p.Value, out double parsed))
                             {
-                                error = "targets.percent: ожидается конечное число 0..100";
+                                error = "targets.percent: finite number 0..100 expected";
                                 return false;
                             }
                             pct = parsed;
@@ -282,17 +310,17 @@ internal static class FanCommandParser
                     }
                     if (!haveCh || ch == null || !IsValidChannelId(ch))
                     {
-                        error = "targets.channel: некорректный идентификатор";
+                        error = "targets.channel: invalid identifier";
                         return false;
                     }
                     if (!havePct || pct == null)
                     {
-                        error = "targets.percent обязателен";
+                        error = "targets.percent is required";
                         return false;
                     }
                     if (!seen.Add(ch))
                     {
-                        error = "targets: канал указан дважды";
+                        error = "targets: duplicate channel";
                         return false;
                     }
                     list.Add(new FanTarget { Channel = ch, Percent = pct.Value });
@@ -306,17 +334,41 @@ internal static class FanCommandParser
                 {
                     if (chEl.ValueKind != JsonValueKind.String)
                     {
-                        error = "channel должен быть строкой";
+                        error = "channel must be a string";
                         return false;
                     }
                     channel = chEl.GetString() ?? "";
                     if (channel != "*" && !IsValidChannelId(channel))
                     {
-                        error = "channel: некорректный идентификатор";
+                        error = "channel: invalid identifier";
                         return false;
                     }
                 }
                 req.Channel = channel;
+            }
+            else if (cmd == "gpu_power_limit")
+            {
+                if (props.TryGetValue("watts", out var wEl) && wEl.ValueKind != JsonValueKind.Null)
+                {
+                    if (wEl.ValueKind != JsonValueKind.Number || !wEl.TryGetDouble(out double w) || !double.IsFinite(w) || w < 0 || w > 2000)
+                    {
+                        error = "watts: finite number 0..2000 expected";
+                        return false;
+                    }
+                    req.Watts = w;
+                }
+            }
+            else if (cmd == "gpu_fan")
+            {
+                if (props.TryGetValue("percent", out var pEl) && pEl.ValueKind != JsonValueKind.Null)
+                {
+                    if (!TryParsePercent(pEl, out double pct))
+                    {
+                        error = "percent: finite number 0..100 expected";
+                        return false;
+                    }
+                    req.Percent = pct;
+                }
             }
             request = req;
             return true;
@@ -375,7 +427,7 @@ internal sealed class FanLineReader
                 int chunkEnd = nl >= 0 ? nl : _end;
                 int len = chunkEnd - _start;
                 if (line.Length + len > _maxBytes)
-                    throw new InvalidDataException("Строка протокола превышает допустимый размер.");
+                    throw new InvalidDataException("protocol line is too long");
                 line.Write(_buf, _start, len);
                 if (nl >= 0)
                 {
@@ -404,7 +456,7 @@ internal sealed class FanLineReader
         }
         catch (DecoderFallbackException)
         {
-            throw new InvalidDataException("Некорректный UTF-8 в протоколе.");
+            throw new InvalidDataException("invalid UTF-8 in protocol line");
         }
     }
 }

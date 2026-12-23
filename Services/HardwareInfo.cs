@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Management;
 using Microsoft.Win32;
 
@@ -16,8 +17,9 @@ public sealed class DiskMeta
 public sealed class HardwareInfo
 {
     public string RamSpeedText { get; private set; } = "—";
-    public string RamConfigText { get; private set; } = "";
-    public string CpuName { get; private set; } = "Ryzen 7 5700G";
+    public LocText RamConfigText { get; private set; }
+    /// <summary>Пусто, если Windows не сообщила модель: тогда интерфейс пишет просто «Процессор».</summary>
+    public string CpuName { get; private set; } = "";
     public List<DiskMeta> Disks { get; private set; } = new();
 
     public static HardwareInfo Load()
@@ -68,9 +70,11 @@ public sealed class HardwareInfo
         {
             capacities.Sort();
             double perStick = capacities.Count > 0 ? Math.Round(capacities[0]) : 0;
-            string capacity = capacities.Distinct().Count() == 1 ? $"{sticks}×{perStick:0} ГБ" : $"{Math.Round(capacities.Sum())} ГБ";
-            string channels = sticks >= 2 ? (sticks % 2 == 0 ? " · 2 канала" : "") : " · 1 канал";
-            RamConfigText = capacity + channels;
+            var capacity = capacities.Distinct().Count() == 1
+                ? new LocText("{0} ГБ", $"{sticks}×{perStick.ToString("0", CultureInfo.InvariantCulture)}")
+                : new LocText("{0} ГБ", (int)Math.Round(capacities.Sum()));
+            LocText channels = sticks == 1 ? "1 канал" : sticks % 2 == 0 ? "2 канала" : "";
+            RamConfigText = LocText.Join(" · ", new[] { capacity, channels });
         }
     }
 

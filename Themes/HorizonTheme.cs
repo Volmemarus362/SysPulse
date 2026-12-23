@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using Color = System.Windows.Media.Color;
@@ -370,7 +371,7 @@ public sealed class HorizonTheme : WidgetTheme
         {
             CompactRenderer.Render(dc, width, height, s, cfg, ppd, new CompactPalette(
                 BgTop, BgBottom, Painter.WithAlpha(Teal, 92), Ink, Muted, Dim,
-                Teal, LogoB, Teal, Sky, Violet, HeaderSubtitleWithHint(_subtitle)));
+                Teal, LogoB, Teal, Sky, Violet, HeaderSubtitleWithHint(_subtitle, cfg)));
             return;
         }
         var p = new Painter(dc, ppd);
@@ -387,7 +388,7 @@ public sealed class HorizonTheme : WidgetTheme
             double w = Math.Max(120, width - 2 * Pad);
             p.RoundRect(Painter.Br(Painter.Col(255, 255, 255, 16)), Painter.Br(BorderColor), 1, Pad, y, w, 72, 16);
             p.DrawText("Нет выбранных показателей", Pad + 18, y + 16, 13, Painter.Br(Ink), FontWeights.SemiBold, "Segoe UI");
-            p.DrawText("Откройте настройки (Ctrl+Alt+S) и отметьте нужные датчики.", Pad + 18, y + 40, 9.8, Painter.Br(Muted), FontWeights.Normal, "Segoe UI");
+            p.DrawText("Откройте настройки и отметьте нужные датчики.", Pad + 18, y + 40, 9.8, Painter.Br(Muted), FontWeights.Normal, "Segoe UI");
             return;
         }
 
@@ -422,7 +423,7 @@ public sealed class HorizonTheme : WidgetTheme
                 }
                 case TileKind.RamUsage:
                 {
-                    string sub = $"{Fmt.N(s.RamUsedGb, "0.0")} / {Fmt.N(s.RamTotalGb, "0.0")} ГБ";
+                    string sub = Loc.Format("{0} / {1} ГБ", Fmt.N(s.RamUsedGb, "0.0"), Fmt.N(s.RamTotalGb, "0.0"));
                     DrawBigGauge(p, tile, "ЗАНЯТО ОЗУ", "ram_usage", s.RamLoadPercent, 100, Violet, true, false, sub, null);
                     break;
                 }
@@ -430,7 +431,7 @@ public sealed class HorizonTheme : WidgetTheme
                 {
                     bool ok = s.GpuOk && s.GpuMemTotalMb > 0;
                     double percent = VramPercent(s);
-                    string sub = ok ? $"{Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0")} / {Fmt.N(s.GpuMemTotalMb / 1024.0, "0.0")} ГБ" : "нет данных";
+                    string sub = ok ? Loc.Format("{0} / {1} ГБ", Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0"), Fmt.N(s.GpuMemTotalMb / 1024.0, "0.0")) : "нет данных";
                     DrawBigGauge(p, tile, "ВИДЕОПАМЯТЬ", "vram", percent, 100, Pink, ok, false, sub, null);
                     break;
                 }
@@ -488,7 +489,7 @@ public sealed class HorizonTheme : WidgetTheme
         double x = Pad, y = TopPad;
         double right = width - Pad;
         var timeBrush = Painter.Br(Painter.WithAlpha(Muted, 235));
-        var timeText = p.MakeText(s.Time.ToString("HH:mm:ss"), 9.4, timeBrush, FontWeights.Normal, "Bahnschrift");
+        var timeText = p.MakeText(s.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture), 9.4, timeBrush, FontWeights.Normal, "Bahnschrift");
         bool showSubtitle = false;
 
         // Справа — две компактные кнопки; время стоит слева от них на верхней строке и не перекрывает их.
@@ -498,13 +499,13 @@ public sealed class HorizonTheme : WidgetTheme
         double timeX = buttonsLeft - 8 - timeText.Width;
         bool showTime = timeX >= x + 120;
         var subBrush = Painter.Br(Painter.WithAlpha(Muted, 215));
-        var fullSub = HeaderSubtitleWithHint(_subtitle);
+        var fullSub = HeaderSubtitleWithHint(_subtitle, cfg);
         string shownSub = fullSub;
         var subProbe = p.MakeText(shownSub, 7.8, subBrush, FontWeights.SemiBold, "Segoe UI");
         double subRight = buttonsLeft - 6;
         if (x + 37.5 + subProbe.Width > subRight)
         {
-            shownSub = ClickThroughHint;
+            shownSub = ClickThroughHint(cfg);
             subProbe = p.MakeText(shownSub, 7.8, subBrush, FontWeights.SemiBold, "Segoe UI");
         }
         showSubtitle = x + 37.5 + subProbe.Width <= subRight;
@@ -807,7 +808,7 @@ public sealed class HorizonTheme : WidgetTheme
     {
         TileLabel(p, t, "ЗАГРУЗКА ПО ЯДРАМ", Sky, t.W - 150);
         int n = CoreCount(s);
-        p.DrawTextRight($"{n} ПОТОКОВ · %", t.X + t.W - 14, t.Y + 13, 7.9, Painter.Br(Painter.WithAlpha(Muted, 200)), FontWeights.SemiBold, "Segoe UI");
+        p.DrawTextRight(Loc.Format("{0} ПОТОКОВ · %", n), t.X + t.W - 14, t.Y + 13, 7.9, Painter.Br(Painter.WithAlpha(Muted, 200)), FontWeights.SemiBold, "Segoe UI");
 
         const int cols = 8;
         double inner = t.W - 24;

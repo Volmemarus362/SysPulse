@@ -67,12 +67,14 @@ public static class HotkeyBinding
         string key;
         if (vk is >= 'A' and <= 'Z' or >= '0' and <= '9') key = ((char)vk).ToString();
         else if (vk is >= 0x70 and <= 0x87) key = "F" + (vk - 0x70 + 1).ToString(CultureInfo.InvariantCulture);
-        else if (vk is >= 0x30 and <= 0x39) key = ((char)vk).ToString();
         else key = vk switch
         {
             0x20 => "Space", 0x09 => "Tab", 0x0D => "Enter", 0x2D => "Insert", 0x2E => "Delete", 0x24 => "Home", 0x23 => "End",
             0x21 => "PageUp", 0x22 => "PageDown", 0x13 => "Pause", 0x2C => "PrintScreen", 0x08 => "Backspace",
-            0x26 => "Up", 0x28 => "Down", 0x25 => "Left", 0x27 => "Right", _ => "Key",
+            0x26 => "Up", 0x28 => "Down", 0x25 => "Left", 0x27 => "Right",
+            0xC0 => "`", 0xBD => "-", 0xBB => "=", 0xDB => "[", 0xDD => "]", 0xDC => "\\",
+            0xBA => ";", 0xDE => "'", 0xBC => ",", 0xBE => ".", 0xBF => "/",
+            _ => "?",
         };
         parts.Add(key);
         return string.Join("+", parts);

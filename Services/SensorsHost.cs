@@ -20,32 +20,41 @@ public static class SensorsHost
 {
     private static readonly object LogSync = new();
 
-    private static string LogPath
+    /// <summary>Где искать журнал помощника: он работает с правами администратора и пишет в защищённую папку.</summary>
+    public const string LogLocation = @"%ProgramData%\SysPulse\helper.log";
+
+    private static readonly Lazy<string?> LogPath = new(ResolveLogPath);
+
+    /// <summary>
+    /// Помощник пишет журнал с правами администратора, поэтому ни переменная среды, ни папка профиля не годятся:
+    /// через них обычная программа заставила бы его перезаписать чужой файл. Без прав (отладка) путь можно задать.
+    /// </summary>
+    private static string? ResolveLogPath()
     {
-        get
+        try
         {
-            try
+            if (TrustedPath.IsElevated)
             {
-                string? overridePath = Environment.GetEnvironmentVariable("SYSPULSE_HELPER_LOG");
-                if (!string.IsNullOrWhiteSpace(overridePath)) return overridePath!;
-                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse");
-                Directory.CreateDirectory(dir);
-                return Path.Combine(dir, "helper.log");
+                string? adminDir = TrustedPath.EnsureAdminDataDirectory();
+                return adminDir == null ? null : Path.Combine(adminDir, "helper.log");
             }
-            catch
-            {
-                return Path.Combine(Path.GetTempPath(), "SysPulse-helper.log");
-            }
+            string? overridePath = Environment.GetEnvironmentVariable("SYSPULSE_HELPER_LOG");
+            if (!string.IsNullOrWhiteSpace(overridePath)) return overridePath;
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse");
+            Directory.CreateDirectory(dir);
+            return Path.Combine(dir, "helper.log");
         }
+        catch { return null; }
     }
 
     internal static void Log(string message)
     {
+        if (LogPath.Value is not { } path) return;
         try
         {
             lock (LogSync)
             {
-                File.AppendAllText(LogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}");
+                File.AppendAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}");
             }
         }
         catch { }
@@ -55,10 +64,9 @@ public static class SensorsHost
     {
         try
         {
-            try { File.WriteAllText(LogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] helper start, pid={Environment.ProcessId}{Environment.NewLine}"); } catch { }
+            try { if (LogPath.Value is { } path) File.WriteAllText(path, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] helper start, pid={Environment.ProcessId}{Environment.NewLine}"); } catch { }
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-            using var pipe = NamedPipeServerStreamAcl.Create(HelperProtocol.PipeName, PipeDirection.Out, 1,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536, CreatePipeSecurity());
+            using var pipe = CreatePipe();
             try
             {
                 pipe.WaitForConnectionAsync(cts.Token).GetAwaiter().GetResult();
@@ -70,7 +78,7 @@ public static class SensorsHost
             }
 
             Log("клиент подключён");
-            using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 8192) { AutoFlush = true };
+            var writer = new PayloadWriter(pipe);
             EnsurePawnIo();
             using var hardware = new HardwareSensors();
             using var fps = new FpsTracker();
@@ -84,7 +92,7 @@ public static class SensorsHost
                 try { payload = hardware.Read(); }
                 catch (Exception ex)
                 {
-                    payload = new SensorPayload { Status = "Ошибка датчиков: " + ex.Message };
+                    payload = new SensorPayload { Status = new LocText("Ошибка датчиков: {0}", ex.Message) };
                     Log("read error: " + ex);
                 }
                 try { fanHost.OnTemperatures(payload.CpuTempC, payload.BoardTempC); }
@@ -92,33 +100,33 @@ public static class SensorsHost
 
                 try
                 {
-                    var (ok, fpsValue, app, appPid, fpsError) = fps.Read();
-                    payload.FpsAvailable = ok;
-                    payload.Fps = ok ? Math.Round(fpsValue, 1) : null;
-                    payload.FpsApp = app;
-                    payload.FpsAppPath = ok ? HardwareSensors.GetProcessPath(appPid) : "";
-                    payload.FpsError = fpsError ?? "";
-                    if (!string.IsNullOrEmpty(fpsError)) payload.Status = string.IsNullOrEmpty(payload.Status) ? fpsError : payload.Status + " · " + fpsError;
+                    var fr = fps.ReadDetailed();
+                    payload.FpsAvailable = fr.Ok;
+                    payload.Fps = fr.Ok ? Math.Round(fr.Fps, 1) : null;
+                    payload.FrametimeMs = fr.Ok ? fr.FrametimeMs : null;
+                    payload.Low1Fps = fr.Ok ? fr.Low1Fps : null;
+                    payload.Low01Fps = fr.Ok ? fr.Low01Fps : null;
+                    payload.GpuBusyMs = fr.Ok ? fr.GpuBusyMs : null;
+                    payload.WorstFrameMs = fr.Ok ? fr.WorstFrameMs : null;
+                    payload.StutterCountDelta = fr.Ok ? fr.StutterCountDelta : 0;
+                    payload.RecentFrameTimesMs = fr.Ok && fr.RecentFrameTimesMs.Length > 0 ? fr.RecentFrameTimesMs : null;
+                    payload.FrameTimesMs = fr.Ok ? fr.FrameTimesMs : null;
+                    payload.FpsApp = fr.App;
+                    payload.FpsAppPath = fr.Ok ? HardwareSensors.GetProcessPath(fr.Pid) : "";
+                    payload.FpsError = fr.Error ?? "";
+
                 }
                 catch (Exception ex)
                 {
                     Log("fps error: " + ex.Message);
                 }
 
-                try
-                {
-                    writer.WriteLine(JsonSerializer.Serialize(payload));
-                }
-                catch (IOException)
+                writer.Send(payload);
+                if (writer.WaitClosed(1000))
                 {
                     Log("канал закрыт основным приложением — выходим");
                     break;
                 }
-                catch (ObjectDisposedException)
-                {
-                    break;
-                }
-                Thread.Sleep(1000);
             }
             return 0;
         }
@@ -126,6 +134,24 @@ public static class SensorsHost
         {
             Log("fatal: " + ex);
             return 1;
+        }
+    }
+
+    /// <summary>Прежний помощник после остановки ещё пару секунд возвращает вентиляторы в Auto и держит канал — подождём его.</summary>
+    private static NamedPipeServerStream CreatePipe()
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(12);
+        while (true)
+        {
+            try
+            {
+                return NamedPipeServerStreamAcl.Create(HelperProtocol.PipeName, PipeDirection.Out, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536, CreatePipeSecurity());
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(300);
+            }
         }
     }
 
@@ -234,6 +260,54 @@ public static class SensorsHost
     }
 }
 
+/// <summary>
+/// Отправляет показания в канал из своего потока. Если приложение читает медленно, ждёт только этот поток:
+/// опрос датчиков и защита вентиляторов по температуре идут дальше, а неотправленные показания склеиваются.
+/// </summary>
+internal sealed class PayloadWriter
+{
+    private readonly StreamWriter _writer;
+    private readonly PayloadQueue _queue = new();
+    private readonly AutoResetEvent _hasData = new(false);
+    private readonly ManualResetEvent _closed = new(false);
+
+    public PayloadWriter(Stream stream)
+    {
+        _writer = new StreamWriter(stream, new UTF8Encoding(false), 8192);
+        new Thread(WriteLoop) { IsBackground = true, Name = "SysPulse.PayloadWriter" }.Start();
+    }
+
+    public void Send(SensorPayload payload)
+    {
+        _queue.Add(payload);
+        _hasData.Set();
+    }
+
+    /// <summary>true — приложение закрыло канал, отправлять больше некому.</summary>
+    public bool WaitClosed(int milliseconds) => _closed.WaitOne(milliseconds);
+
+    private void WriteLoop()
+    {
+        try
+        {
+            while (true)
+            {
+                _hasData.WaitOne();
+                while (_queue.Take() is { } payload)
+                {
+                    _writer.WriteLine(JsonSerializer.Serialize(payload));
+                    _writer.Flush();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (ex is not (IOException or ObjectDisposedException)) SensorsHost.Log("payload write error: " + ex);
+        }
+        finally { _closed.Set(); }
+    }
+}
+
 /// <summary>Обёртка над LibreHardwareMonitor: температуры CPU, платы и накопителей + каналы вентиляторов.</summary>
 public sealed class HardwareSensors : IDisposable, IFanHardware
 {
@@ -282,8 +356,8 @@ public sealed class HardwareSensors : IDisposable, IFanHardware
                 IsCpuEnabled = true,
                 IsMotherboardEnabled = true,
                 IsStorageEnabled = true,
-                IsControllerEnabled = false,
-                // Управление вентиляторами GPU (LHM/NVAPI) идёт через те же IControl-сенсоры.
+                IsControllerEnabled = true,
+                // Управление вентиляторами GPU (LHM/NVAPI) и чтение AMD/Intel GPU.
                 IsGpuEnabled = true,
             };
             _computer.Open();
@@ -355,11 +429,12 @@ public sealed class HardwareSensors : IDisposable, IFanHardware
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
             var hotspot = _all
-                .Where(hw => hw.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd)
+                .Where(hw => hw.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel)
                 .SelectMany(hw => hw.Sensors)
                 .FirstOrDefault(s => s.SensorType == SensorType.Temperature && s.Value is > 0 and < 150
                     && (Lower(s.Name).Contains("hot spot") || Lower(s.Name).Contains("hotspot") || Lower(s.Name).Contains("junction")));
             payload.GpuHotspotC = hotspot?.Value is float hs ? Math.Round(hs, 1) : null;
+            payload.Gpu = ReadLhmGpu();
 
             // --- CPU: пакетная температура (Tctl/Tdie, Tdie, Package), запасной вариант — максимум ядер.
             double? best = null;
@@ -444,11 +519,74 @@ public sealed class HardwareSensors : IDisposable, IFanHardware
         }
         catch (Exception ex)
         {
-            payload.Status = "Ошибка LHM: " + ex.Message;
+            payload.Status = new LocText("Ошибка датчиков: {0}", ex.Message);
             SensorsHost.Log("HardwareSensors.Read: " + ex.Message);
         }
         return payload;
         }
+    }
+
+    private HelperGpuReading? ReadLhmGpu()
+    {
+        var gpus = _all.Where(hw => hw.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel).ToList();
+        if (gpus.Count == 0) return null;
+        // Предпочитаем дискретные карты (NVIDIA/AMD/Intel Arc), затем любую доступную.
+        IHardware gpu = gpus
+            .OrderByDescending(hw =>
+            {
+                string n = (hw.Name ?? "").ToUpperInvariant();
+                if (hw.HardwareType == HardwareType.GpuNvidia) return 100;
+                if (hw.HardwareType == HardwareType.GpuAmd) return n.Contains("RX ") || n.Contains("RADEON PRO") ? 95 : 80;
+                return n.Contains("ARC") ? 90 : 50;
+            })
+            .First();
+
+        var sensors = gpu.Sensors;
+        double? PickVal(SensorType type, Func<ISensor, bool> pred, double min = double.NegativeInfinity, double max = double.PositiveInfinity)
+        {
+            var s = sensors.FirstOrDefault(x => x.SensorType == type && x.Value is float v && double.IsFinite(v) && v >= min && v <= max && pred(x));
+            return s?.Value is float fv ? Math.Round(fv, 1) : null;
+        }
+
+        double? load = PickVal(SensorType.Load, s => Lower(s.Name).Contains("gpu core") || Lower(s.Name).Contains("d3d 3d"), 0, 100)
+                    ?? PickVal(SensorType.Load, s => Lower(s.Name).Contains("core") || Lower(s.Name) == "gpu", 0, 100);
+        double? temp = PickVal(SensorType.Temperature, s => Lower(s.Name).Contains("gpu core") || Lower(s.Name) == "core", 1, 130)
+                    ?? PickVal(SensorType.Temperature, s => !Lower(s.Name).Contains("hot") && !Lower(s.Name).Contains("junction") && !Lower(s.Name).Contains("mem"), 1, 130);
+        double? hotspot = PickVal(SensorType.Temperature, s => Lower(s.Name).Contains("hot spot") || Lower(s.Name).Contains("hotspot") || Lower(s.Name).Contains("junction"), 1, 150);
+        double? memUsed = PickVal(SensorType.SmallData, s => Lower(s.Name).Contains("gpu memory used") || Lower(s.Name).Contains("d3d dedicated memory used"), 0, 1_000_000)
+                       ?? PickVal(SensorType.SmallData, s => Lower(s.Name).Contains("memory used"), 0, 1_000_000);
+        double? memTotal = PickVal(SensorType.SmallData, s => Lower(s.Name).Contains("gpu memory total"), 1, 1_000_000)
+                        ?? PickVal(SensorType.SmallData, s => Lower(s.Name).Contains("memory total"), 1, 1_000_000);
+        double? power = PickVal(SensorType.Power, s => Lower(s.Name).Contains("package") || Lower(s.Name).Contains("core") || Lower(s.Name).Contains("total"), 0, 2000)
+                     ?? PickVal(SensorType.Power, _ => true, 0, 2000);
+        double? fanPct = PickVal(SensorType.Control, _ => true, 0, 100);
+        double? fanRpm = PickVal(SensorType.Fan, _ => true, 0, 20000);
+        double? clkCore = PickVal(SensorType.Clock, s => Lower(s.Name).Contains("gpu core") || Lower(s.Name).Contains("core"), 1, 10000);
+        double? clkMem = PickVal(SensorType.Clock, s => Lower(s.Name).Contains("memory"), 1, 50000);
+
+        string vendor = gpu.HardwareType switch
+        {
+            HardwareType.GpuNvidia => "NVIDIA",
+            HardwareType.GpuAmd => "AMD",
+            HardwareType.GpuIntel => "Intel",
+            _ => FallbackGpuSensor.DetectVendor(gpu.Name ?? ""),
+        };
+
+        return new HelperGpuReading
+        {
+            Name = gpu.Name ?? "",
+            Vendor = vendor,
+            Load = load,
+            TempC = temp,
+            HotspotC = hotspot,
+            MemUsedMb = memUsed,
+            MemTotalMb = memTotal,
+            PowerW = power,
+            FanPercent = fanPct,
+            FanRpm = fanRpm,
+            ClockGraphicsMhz = clkCore,
+            ClockMemMhz = clkMem,
+        };
     }
 
     internal static string GetProcessPath(uint pid)

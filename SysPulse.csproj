@@ -11,10 +11,13 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>SysPulse</AssemblyName>
     <RootNamespace>SysPulse</RootNamespace>
-    <Version>2.4.0</Version>
+    <Version>3.1.0</Version>
     <Product>SysPulse</Product>
     <AssemblyTitle>SysPulse — системный монитор</AssemblyTitle>
     <SatelliteResourceLanguages>ru</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <!-- Помощник работает с правами администратора: переменная DOTNET_STARTUP_HOOKS не должна подгружать в него чужой код. -->
+    <StartupHookSupport>false</StartupHookSupport>
   </PropertyGroup>
 
   <ItemGroup>
@@ -26,6 +29,10 @@
   <ItemGroup>
     <Compile Remove="tests\**\*.cs" />
     <None Remove="tests\**\*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="FeatureTests" />
   </ItemGroup>
 
   <!-- WinForms нужен только для трея; его глобальные using конфликтуют с WPF-типами. -->

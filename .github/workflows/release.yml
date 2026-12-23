@@ -26,10 +26,14 @@ jobs:
         run: |
           $version = ([xml](Get-Content -LiteralPath .\SysPulse.csproj -Raw)).Project.PropertyGroup.Version | Select-Object -First 1
           if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match project version v$version" }
+          if ((Get-Content -LiteralPath .\RELEASE_NOTES.md -TotalCount 1 -Encoding utf8) -notmatch [regex]::Escape($version)) { throw "RELEASE_NOTES.md does not describe version $version" }
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Updater parser tests
         shell: pwsh
         run: dotnet run --project .\tests\UpdaterTests\UpdaterTests.csproj -c Release -- --offline
+      - name: Feature tests
+        shell: pwsh
+        run: dotnet run --project .\tests\FeatureTests\FeatureTests.csproj -c Release
       - name: Build EXE installer and portable ZIP
         shell: pwsh
         run: pwsh -NoProfile -File .\scripts\package-release.ps1

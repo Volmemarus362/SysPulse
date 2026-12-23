@@ -22,11 +22,11 @@ public sealed class FanCurve
             .Select(p => new FanCurvePoint(p.TempC, ClampPercent(p.Percent)))
             .OrderBy(p => p.TempC)
             .ToArray();
-        if (sorted.Length == 0) throw new ArgumentException("Кривая должна содержать хотя бы одну точку.", nameof(points));
+        if (sorted.Length == 0) throw new ArgumentException("The curve must contain at least one point.", nameof(points));
         for (var i = 1; i < sorted.Length; i++)
         {
             if (sorted[i].TempC - sorted[i - 1].TempC < 0.0001)
-                throw new ArgumentException("Температуры точек кривой должны быть различны.", nameof(points));
+                throw new ArgumentException("Curve point temperatures must be distinct.", nameof(points));
         }
         _points = sorted;
     }

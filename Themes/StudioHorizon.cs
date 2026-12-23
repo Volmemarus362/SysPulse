@@ -9,7 +9,7 @@ using FontWeights = System.Windows.FontWeights;
 
 namespace SysPulse.Themes;
 
-internal enum HorizonPanelKind { GpuLoad, GpuTemp, GpuHotspot, CpuLoad, CpuTemp, CpuCores, RamUsage, RamSpeed, Fps, GpuMemory, GpuPower, Storage, Board }
+internal enum HorizonPanelKind { GpuLoad, GpuTemp, GpuHotspot, CpuLoad, CpuTemp, CpuCores, RamUsage, RamSpeed, Fps, GpuMemory, GpuPower, Storage, Board, Network, Ping }
 
 /// <summary>
 /// Horizon нового поколения: адаптивный аналоговый пульт. В отличие от старых фиксированных
@@ -20,7 +20,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
 {
     private readonly HorizonPalette _pal;
     private readonly StudioLook _k;
-    private Rect? _toggle, _hide;
+    private Rect? _toggle, _hide, _center;
     private static readonly (StudioCardKind K, int Bit)[] NoBits = Array.Empty<(StudioCardKind, int)>();
 
     public StudioHorizonTheme(HorizonPalette p)
@@ -39,6 +39,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
     public override Color GripColor => Color.FromArgb(165, 203, 213, 225);
     public override Rect? ToggleButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => _toggle;
     public override Rect? HideButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => _hide;
+    public override Rect? CenterButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => _center;
 
     private static bool On(AppSettings cfg, MetricKind k) => cfg.IsEnabled(k);
     private int Priority(AppSettings cfg, params MetricKind[] kinds)
@@ -70,6 +71,8 @@ internal sealed class StudioHorizonTheme : WidgetTheme
         Add(HorizonPanelKind.Fps, MetricKind.Fps);
         Add(HorizonPanelKind.Storage, MetricKind.SsdTemp, MetricKind.SsdLoad);
         Add(HorizonPanelKind.Board, MetricKind.MoboTemp);
+        Add(HorizonPanelKind.Network, MetricKind.Network);
+        Add(HorizonPanelKind.Ping, MetricKind.Ping);
         return list.OrderBy(x => x.Item2).ThenBy(x => (int)x.Item1).ToList();
     }
 
@@ -114,13 +117,14 @@ internal sealed class StudioHorizonTheme : WidgetTheme
         if (cfg.Compact)
         {
             StudioCompact.Render(p, width, height, s, cfg, _k);
-            _toggle = StudioCompact.Toggle;
-            _hide = StudioCompact.Hide;
+        _toggle = StudioCompact.Toggle;
+        _hide = StudioCompact.Hide;
+        _center = null;
             return;
         }
         StudioDraw.Backdrop(p, _k, width, height, cfg);
         var hd = StudioDraw.Header(p, _k, width, height, s, cfg);
-        _toggle = hd.Toggle; _hide = hd.Hide;
+        _toggle = hd.Toggle; _hide = hd.Hide; _center = hd.Center;
         var panels = Panels(s, cfg);
         double aw = width - 2 * hd.Pad, ah = height - hd.ContentTop - hd.Bottom;
         double x0 = hd.Pad, y0 = hd.ContentTop;
@@ -166,6 +170,8 @@ internal sealed class StudioHorizonTheme : WidgetTheme
         HorizonPanelKind.RamSpeed => _pal.Violet,
         HorizonPanelKind.Fps => _pal.Teal,
         HorizonPanelKind.Storage => _pal.Sky,
+        HorizonPanelKind.Network => _pal.Sky,
+        HorizonPanelKind.Ping => _pal.Teal,
         _ => _pal.Pink,
     };
     private Color Accent2(HorizonPanelKind kind) => kind switch
@@ -198,10 +204,19 @@ internal sealed class StudioHorizonTheme : WidgetTheme
         HorizonPanelKind.GpuMemory => "ВИДЕОПАМЯТЬ",
         HorizonPanelKind.GpuPower => "ПИТАНИЕ GPU",
         HorizonPanelKind.Storage => "НАКОПИТЕЛИ · SSD",
+        HorizonPanelKind.Network => "СЕТЬ · МБИТ/С",
+        HorizonPanelKind.Ping => "ПИНГ · СЕТЬ",
         _ => "ТЕМП. ПЛАТЫ",
     });
-    private string Gb => Loc.Language == "ru" ? "ГБ" : "GB";
-    private string W => Loc.Language == "ru" ? "Вт" : "W";
+    private static string MemoryText(double used, double total) => Loc.Format("{0} / {1} ГБ", Fmt.N(used, "0.0"), Fmt.N(total, "0.0"));
+
+    /// <summary>Пояснение в правом углу широкой плитки — на одной строке с заголовком.</summary>
+    private static string PanelNote(HorizonPanelKind kind, SensorSnapshot s, AppSettings cfg) => kind switch
+    {
+        HorizonPanelKind.CpuCores when s.CpuCores.Length > 0 => Loc.Format("{0} ПОТОКОВ · %", s.CpuCores.Length),
+        HorizonPanelKind.Storage when cfg.IsEnabled(MetricKind.SsdLoad) && cfg.IsEnabled(MetricKind.SsdTemp) => Loc.T("АКТИВНОСТЬ И ТЕМПЕРАТУРА"),
+        _ => "",
+    };
 
     private void DrawPanel(Painter p, Rect card, HorizonPanelKind kind, SensorSnapshot s, AppSettings cfg)
     {
@@ -214,7 +229,15 @@ internal sealed class StudioHorizonTheme : WidgetTheme
         double left = card.X + pad, right = card.Right - pad;
         // Фирменная подпись аналогового пульта: цветная риска + разреженный заголовок.
         p.RoundRect(Painter.Br(StudioDraw.A(accent, 235)), null, 0, left, card.Y + topPad + 1, 3, labelSize + 1.5, 1.5);
-        p.DrawText(PanelTitle(kind), left + 8, card.Y + topPad, labelSize, Painter.Br(Painter.Mix(accent, _k.Muted, 0.56)), FontWeights.Bold, "Segoe UI", card.Width - 2 * pad - 14);
+        string title = PanelTitle(kind);
+        double titleMax = card.Width - 2 * pad - 14;
+        // Длинный перевод сначала мельчает и только потом обрезается многоточием.
+        double titleSize = StudioDraw.FitSize(p, title, titleMax, labelSize, 6.2, FontWeights.Bold, "Segoe UI");
+        double titleW = p.DrawText(title, left + 8, card.Y + topPad + (labelSize - titleSize) * 0.66, titleSize, Painter.Br(Painter.Mix(accent, _k.Muted, 0.56)), FontWeights.Bold, "Segoe UI", titleMax);
+        string note = right - left >= 300 ? PanelNote(kind, s, cfg) : "";
+        double noteMax = right - left - 8 - titleW - 14;
+        if (note.Length > 0 && noteMax >= 60)
+            p.DrawTextRight(note, right, card.Y + topPad, Math.Clamp(labelSize * 0.9, 6.6, 8.0), Painter.Br(_k.Dim), FontWeights.SemiBold, "Segoe UI", noteMax);
         double labelBottom = card.Y + topPad + labelSize + 4;
         double bottom = card.Bottom - topPad;
         switch (kind)
@@ -223,7 +246,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
                 DrawGaugeTile(p, card, left, right, labelBottom, bottom, s.GpuOk ? s.GpuLoad / 100.0 : 0, s.GpuOk ? Fmt.N(Math.Round(s.GpuLoad)) + "%" : "—", s.GpuOk ? _k.Text : _k.Dim, accent, accent2, "", labelSize, s.GpuOk);
                 break;
             case HorizonPanelKind.GpuTemp:
-                DrawGaugeTile(p, card, left, right, labelBottom, bottom, s.GpuOk ? TempFraction(s.GpuTemp) : 0, s.GpuOk ? Temperature(s.GpuTemp) : "—", s.GpuOk ? Painter.TempColor(s.GpuTemp) : _k.Dim, s.GpuOk ? Painter.Mix(_pal.Amber, _pal.Pink, Fmt.Clamp01((s.GpuTemp - 55) / 35.0)) : _k.Dim, _pal.Amber, "", labelSize, s.GpuOk);
+                DrawGaugeTile(p, card, left, right, labelBottom, bottom, s.GpuTempOk ? TempFraction(s.GpuTemp) : 0, s.GpuTempOk ? Temperature(s.GpuTemp) : "—", s.GpuTempOk ? Painter.TempColor(s.GpuTemp) : _k.Dim, s.GpuTempOk ? Painter.Mix(_pal.Amber, _pal.Pink, Fmt.Clamp01((s.GpuTemp - 55) / 35.0)) : _k.Dim, _pal.Amber, s.GpuOk && !s.GpuTempOk ? Loc.T("датчик недоступен") : "", labelSize, s.GpuTempOk);
                 break;
             case HorizonPanelKind.GpuHotspot:
                 bool okH = s.GpuHotspotC.HasValue;
@@ -239,7 +262,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
                 DrawGaugeTile(p, card, left, right, labelBottom, bottom, okC ? TempFraction(ct) : 0, okC ? Temperature(ct) : "—", okC ? Painter.TempColor(ct) : _k.Dim, okC ? Painter.Mix(_pal.Sky, _pal.Pink, Fmt.Clamp01((ct - 50) / 35.0)) : _k.Dim, _pal.Pink, okC ? "" : Loc.T(s.CpuTempStatus), labelSize, okC);
                 break;
             case HorizonPanelKind.RamUsage:
-                DrawGaugeTile(p, card, left, right, labelBottom, bottom, s.RamLoadPercent / 100.0, Fmt.N(Math.Round(s.RamLoadPercent)) + "%", _k.Text, accent, accent2, $"{Fmt.N(s.RamUsedGb, "0.0")} / {Fmt.N(s.RamTotalGb, "0.0")} {Gb}", labelSize);
+                DrawGaugeTile(p, card, left, right, labelBottom, bottom, s.RamLoadPercent / 100.0, Fmt.N(Math.Round(s.RamLoadPercent)) + "%", _k.Text, accent, accent2, MemoryText(s.RamUsedGb, s.RamTotalGb), labelSize);
                 break;
             case HorizonPanelKind.Board:
                 bool okB = s.BoardTempC.HasValue;
@@ -249,7 +272,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
             case HorizonPanelKind.GpuMemory:
                 bool okM = s.GpuMemTotalMb > 0;
                 double fracM = okM ? Fmt.Clamp01(s.GpuMemUsedMb / s.GpuMemTotalMb) : 0;
-                DrawGaugeTile(p, card, left, right, labelBottom, bottom, fracM, okM ? Fmt.N(fracM * 100) + "%" : "—", okM ? _k.Text : _k.Dim, accent, accent2, okM ? $"{Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0")} / {Fmt.N(s.GpuMemTotalMb / 1024.0, "0.0")} {Gb}" : "", labelSize, okM);
+                DrawGaugeTile(p, card, left, right, labelBottom, bottom, fracM, okM ? Fmt.N(fracM * 100) + "%" : "—", okM ? _k.Text : _k.Dim, accent, accent2, okM ? MemoryText(s.GpuMemUsedMb / 1024.0, s.GpuMemTotalMb / 1024.0) : "", labelSize, okM);
                 break;
             case HorizonPanelKind.CpuCores:
                 DrawCores(p, card, left, right, labelBottom, bottom, s.CpuCores, accent, accent2, labelSize);
@@ -265,6 +288,12 @@ internal sealed class StudioHorizonTheme : WidgetTheme
                 break;
             case HorizonPanelKind.Storage:
                 DrawStorage(p, card, left, right, labelBottom, bottom, s, cfg, accent, accent2, labelSize);
+                break;
+            case HorizonPanelKind.Network:
+                DrawNetworkTile(p, left, right, labelBottom, bottom, s, accent, accent2, labelSize);
+                break;
+            case HorizonPanelKind.Ping:
+                DrawPingTile(p, left, right, labelBottom, bottom, s, accent, accent2, labelSize);
                 break;
         }
     }
@@ -352,9 +381,10 @@ internal sealed class StudioHorizonTheme : WidgetTheme
         double w = right - left, h = bottom - top;
         if (cores.Length == 0) cores = Enumerable.Repeat(0.0, 16).ToArray();
         int n = cores.Length;
-        if (w >= 300)
-            p.DrawTextRight(Loc.Format("{n} ПОТОКОВ · %", n), right, top - labelSize - 4, Math.Clamp(labelSize * 0.94, 6.8, 8.2), Painter.Br(_k.Dim), FontWeights.SemiBold, "Segoe UI", w * 0.4);
+        // Ниже этой высоты ряда цифры попадают на шкалы следующего ряда.
+        const double numberRow = 21;
         int cols = w >= 250 ? 8 : 4;
+        while (cols < 16 && h / Math.Ceiling(n / (double)cols) < numberRow && w / (cols * 2) >= 15) cols *= 2;
         int rows = (int)Math.Ceiling(n / (double)cols);
         double cw = w / cols, ch = h / rows;
         double r = Math.Min(cw * 0.29, ch * 0.32);
@@ -374,6 +404,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
             double a = (start + sweep * v) * Math.PI / 180.0;
             p.Dc.DrawLine(RoundPen(Painter.Br(Painter.Mix(col, Colors.White, 0.55)), Math.Max(1.0, r * 0.10)), new Point(cx, cy), new Point(cx + r * 0.68 * Math.Cos(a), cy + r * 0.68 * Math.Sin(a)));
             p.Dc.DrawEllipse(Painter.Br(Painter.Mix(_pal.DeepHub, _pal.BgTop, 0.25)), Painter.Stroke(Painter.Br(col), Math.Max(0.8, r * 0.075)), new Point(cx, cy), Math.Max(1.2, r * 0.16), Math.Max(1.2, r * 0.16));
+            if (ch < numberRow) continue;
             double fs = Math.Clamp(ch * 0.205, 6.2, 9.8);
             p.DrawTextCenteredIn(Fmt.N(Math.Round(cores[i])), cx, cy + r + fs * 0.76, fs, Painter.Br(v >= 0.85 ? _pal.Amber : _pal.Ink), FontWeights.SemiBold, "Bahnschrift");
         }
@@ -411,10 +442,10 @@ internal sealed class StudioHorizonTheme : WidgetTheme
         double cy = top + h * 0.40;
         double num = p.DrawText(ok ? Fmt.N(Math.Round(s.GpuPowerW)) : "—", left, cy - fs * 0.66, fs, Painter.Br(ok ? _k.Text : _k.Dim), FontWeights.SemiBold, "Bahnschrift", w);
         if (ok)
-            p.DrawText(W, left + num + 6, cy - fs * 0.18, Math.Clamp(fs * 0.32, 9, 12), Painter.Br(accent), FontWeights.SemiBold, "Segoe UI", Math.Max(12, w - num - 8));
+            p.DrawText(Loc.T("Вт"), left + num + 6, cy - fs * 0.18, Math.Clamp(fs * 0.32, 9, 12), Painter.Br(accent), FontWeights.SemiBold, "Segoe UI", Math.Max(12, w - num - 8));
         if (h >= 72)
         {
-            double fy = Math.Min(bottom - 14, cy + fs * 0.56);
+            double fy = cy + fs * 0.24 + 14; // низ цифр ≈ cy + 0.24·fs, полоса начинается на 10.5 выше fy
             p.RoundRect(StudioDraw.Gradient(accent, accent2, 0), null, 0, left, fy - 9, Math.Max(0, w), 3.4, 1.7);
             if (ok)
             {
@@ -441,7 +472,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
         double cy = top + h * 0.37;
         var brush = StudioDraw.Gradient(ok ? Painter.Mix(accent, _k.Text, _k.Light ? 0.05 : 0.35) : _k.Dim, ok ? Painter.Mix(accent2, _k.Text, _k.Light ? 0.05 : 0.2) : _k.Dim, 90);
         var typeface = new Typeface(new FontFamily("Bahnschrift"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
-        var ft = new FormattedText(number, Fmt.Ru, FlowDirection.LeftToRight, typeface, fs, brush, p.Ppd);
+        var ft = new FormattedText(number, Loc.Culture, FlowDirection.LeftToRight, typeface, fs, brush, p.Ppd);
         p.Dc.DrawText(ft, new Point(x, cy - fs * 0.66));
         if (ok)
             p.DrawText(suffix, x + ft.Width + 6, cy - fs * 0.10, suffixFs, Painter.Br(accent), FontWeights.Bold, "Segoe UI", w);
@@ -457,9 +488,8 @@ internal sealed class StudioHorizonTheme : WidgetTheme
     private void DrawStorage(Painter p, Rect card, double left, double right, double top, double bottom, SensorSnapshot s, AppSettings cfg, Color accent, Color accent2, double labelSize)
     {
         double w = right - left, h = bottom - top;
-        var disks = s.Disks.Where(d => !cfg.HiddenDisks.Contains(d.Index) && !cfg.HiddenDisks.Contains(d.Index + 1)).ToList();
-        if (w >= 300)
-            p.DrawTextRight(Loc.T("АКТИВНОСТЬ И ТЕМПЕРАТУРА"), right, top - labelSize - 4, Math.Clamp(labelSize * 0.86, 6.4, 7.8), Painter.Br(_k.Dim), FontWeights.SemiBold, "Segoe UI", w * 0.44);
+        bool showTemp = cfg.IsEnabled(MetricKind.SsdTemp), showLoad = cfg.IsEnabled(MetricKind.SsdLoad);
+        var disks = s.Disks.Where(d => cfg.IsDiskVisible(d.Index)).ToList();
         if (h < 12) return;
         if (disks.Count == 0)
         {
@@ -481,9 +511,9 @@ internal sealed class StudioHorizonTheme : WidgetTheme
             p.DrawTextCenteredIn((d.Letter ?? "").ToUpperInvariant(), left + badge / 2, mid + 0.3, Math.Clamp(badge * 0.52, 7.5, 11), Painter.Br(_k.Light ? Painter.Mix(dc, Colors.Black, 0.45) : Painter.Mix(dc, Colors.White, 0.58)), FontWeights.Bold, "Segoe UI");
             double x = left + badge + 7;
             double avail = right - x;
-            double tempCol = w >= 175 ? 36 : 29;
-            double pctCol = w >= 215 ? 33 : 26;
-            double modelW = w >= 270 ? Math.Min(105, avail * 0.36) : (w >= 205 ? Math.Min(74, avail * 0.27) : 0);
+            double tempCol = !showTemp ? 0 : w >= 175 ? 36 : 29;
+            double pctCol = !showLoad ? 0 : w >= 215 ? 33 : 26;
+            double modelW = !showLoad ? avail - tempCol - 5 : w >= 270 ? Math.Min(105, avail * 0.36) : (w >= 205 ? Math.Min(74, avail * 0.27) : 0);
             if (modelW > 14)
             {
                 string model = string.IsNullOrWhiteSpace(d.ShortModel) ? d.Model : d.ShortModel;
@@ -507,12 +537,41 @@ internal sealed class StudioHorizonTheme : WidgetTheme
                 pctLeft -= pctCol + 4;
             }
             double barW = pctLeft - x;
-            if (barW >= 7)
+            if (showLoad && barW >= 7)
             {
                 double bh = Math.Clamp(rowH * 0.16, 2.8, 4.6);
                 double frac = d.ActivityPercent.HasValue ? Fmt.Clamp01(d.ActivityPercent.Value / 100.0) : 0;
                 StudioDraw.Bar(p, x, mid - bh / 2, barW, bh, frac, dc, Painter.Mix(dc, Colors.White, 0.35), StudioDraw.A(_pal.Dim, _k.Light ? (byte)90 : (byte)92));
             }
         }
+    }
+
+    private void DrawNetworkTile(Painter p, double left, double right, double top, double bottom, SensorSnapshot s, Color accent, Color accent2, double labelSize)
+    {
+        double w = right - left, h = bottom - top;
+        if (w < 30 || h < 34) return;
+        double fs = Math.Clamp(h * 0.28, 15, 28);
+        string dl = s.NetOk ? $"↓ {Fmt.N(s.NetDownMbps, s.NetDownMbps >= 100 ? "0" : "0.0")}" : "—";
+        string ul = "↑ " + Loc.Format("{0} Мбит/с", s.NetOk ? Fmt.N(s.NetUpMbps, s.NetUpMbps >= 100 ? "0" : "0.0") : "—");
+        p.DrawText(dl, left, top + h * 0.12, fs, Painter.Br(s.NetOk ? _k.Text : _k.Dim), FontWeights.Bold, "Bahnschrift", w);
+        p.DrawText(ul, left, top + h * 0.50, Math.Clamp(fs * 0.65, 10, 16), Painter.Br(accent), FontWeights.SemiBold, "Bahnschrift", w);
+        if (!string.IsNullOrWhiteSpace(s.NetAdapterName) && h >= 66)
+            p.DrawText(s.NetAdapterName, left, bottom - 13, 8.2, Painter.Br(_k.Muted), FontWeights.SemiBold, "Segoe UI", w);
+    }
+
+    private void DrawPingTile(Painter p, double left, double right, double top, double bottom, SensorSnapshot s, Color accent, Color accent2, double labelSize)
+    {
+        double w = right - left, h = bottom - top;
+        if (w < 30 || h < 34) return;
+        bool ok = s.PingOk && s.PingMs.HasValue;
+        double fs = Math.Clamp(h * 0.36, 18, 36);
+        Color col = !ok ? _k.Dim : (s.PacketLossPercent >= 3 || s.PingMs!.Value >= 120 ? _k.Bad : s.PingMs.Value >= 65 ? _k.Warn : _k.Good);
+        string val = ok ? Fmt.N(Math.Round(s.PingMs!.Value)) : "—";
+        double nw = p.DrawText(val, left, top + h * 0.14, fs, Painter.Br(col), FontWeights.Bold, "Bahnschrift", w);
+        if (ok) p.DrawText(Loc.T("мс"), left + nw + 5, top + h * 0.14 + fs * 0.42, Math.Clamp(fs * 0.32, 9, 13), Painter.Br(_k.Muted), FontWeights.SemiBold, "Segoe UI");
+        string sub = ok
+            ? Loc.Format("±{0} мс · потери {1}%", Fmt.N(s.JitterMs ?? 0, "0.0"), Fmt.N(s.PacketLossPercent, "0.#"))
+            : s.PingHost;
+        p.DrawText(sub, left, bottom - 14, 8.4, Painter.Br(_k.Muted), FontWeights.SemiBold, "Segoe UI", w);
     }
 }

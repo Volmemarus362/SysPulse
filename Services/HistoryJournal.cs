@@ -28,12 +28,20 @@ public sealed record HistorySample
 
     public double? Fps { get; init; }
     public string? FpsApp { get; init; }
+    public double? FrametimeMs { get; init; }
+    public double? NetDownMbps { get; init; }
+    public double? NetUpMbps { get; init; }
+    public double? PingMs { get; init; }
 
     /// <summary>Снимок -> сэмпл. Время по умолчанию — DateTime.Now.</summary>
     public static HistorySample FromSnapshot(SensorSnapshot snapshot, DateTime? at = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         bool gpu = snapshot.GpuOk;
+        // В снимке 0 означает и «ноль», и «датчика нет». Работающая карта не потребляет 0 Вт и не стоит на 0 МГц,
+        // а 0% кулера возможен, только если кулер вообще найден.
+        bool vram = gpu && snapshot.GpuMemTotalMb > 0;
+        bool fan = gpu && (snapshot.GpuFanCount > 0 || snapshot.GpuFanPercent > 0);
         bool fps = snapshot.FpsOk && double.IsFinite(snapshot.Fps) && snapshot.Fps > 0;
         bool ram = double.IsFinite(snapshot.RamTotalGb) && snapshot.RamTotalGb > 0;
         return new HistorySample
@@ -47,13 +55,17 @@ public sealed record HistorySample
             GpuValid = gpu,
             GpuLoadPercent = gpu ? Finite(snapshot.GpuLoad) : null,
             GpuTempC = gpu ? Positive(snapshot.GpuTemp) : null,
-            GpuPowerW = gpu ? Finite(snapshot.GpuPowerW) : null,
-            GpuFanPercent = gpu ? Finite(snapshot.GpuFanPercent) : null,
-            GpuMemUsedMb = gpu ? Finite(snapshot.GpuMemUsedMb) : null,
-            GpuMemTotalMb = gpu ? Finite(snapshot.GpuMemTotalMb) : null,
-            GpuClockMhz = gpu ? Finite(snapshot.GpuClockMhz) : null,
+            GpuPowerW = gpu ? Positive(snapshot.GpuPowerW) : null,
+            GpuFanPercent = fan ? Finite(snapshot.GpuFanPercent) : null,
+            GpuMemUsedMb = vram || gpu && snapshot.GpuMemUsedMb > 0 ? Finite(snapshot.GpuMemUsedMb) : null,
+            GpuMemTotalMb = vram ? Finite(snapshot.GpuMemTotalMb) : null,
+            GpuClockMhz = gpu ? Positive(snapshot.GpuClockMhz) : null,
             Fps = fps ? snapshot.Fps : null,
             FpsApp = fps && !string.IsNullOrWhiteSpace(snapshot.FpsLabel) ? snapshot.FpsLabel.Trim() : null,
+            FrametimeMs = fps && snapshot.FrametimeMs is double ft && ft > 0 ? ft : null,
+            NetDownMbps = snapshot.NetOk ? Finite(snapshot.NetDownMbps) : null,
+            NetUpMbps = snapshot.NetOk ? Finite(snapshot.NetUpMbps) : null,
+            PingMs = snapshot.PingOk ? Finite(snapshot.PingMs) : null,
         };
     }
 
@@ -77,7 +89,14 @@ public enum HistoryMetric
     GpuMemTotalMb,
     GpuClockMhz,
     Fps,
+    FrametimeMs,
+    NetDownMbps,
+    NetUpMbps,
+    PingMs,
 }
+
+/// <summary>Итоги по всем сэмплам окна, в которых показатель был.</summary>
+public readonly record struct HistoryStats(int Count, double Min, double Average, double Max);
 
 /// <summary>
 /// Кольцевой журнал сэмплов с фиксированной частотой (по умолчанию 1 с) и окном хранения
@@ -94,7 +113,10 @@ public sealed class HistoryJournal
 
     private const string CsvHeader =
         "TimestampLocal,TimestampUtc,CpuLoadPercent,CpuTempC,RamLoadPercent,RamUsedGb,RamTotalGb," +
-        "GpuValid,GpuLoadPercent,GpuTempC,GpuPowerW,GpuFanPercent,GpuMemUsedMb,GpuMemTotalMb,GpuClockMhz,Fps,FpsApp";
+        "GpuValid,GpuLoadPercent,GpuTempC,GpuPowerW,GpuFanPercent,GpuMemUsedMb,GpuMemTotalMb,GpuClockMhz,Fps,FpsApp,FrametimeMs,NetDownMbps,NetUpMbps,PingMs";
+
+    /// <summary>Отставание больше этого — не опоздавший сэмпл, а перевод часов Windows назад.</summary>
+    private static readonly TimeSpan ClockSetBack = TimeSpan.FromSeconds(3);
 
     private readonly object _sync = new();
     private HistorySample?[] _buffer;
@@ -137,7 +159,9 @@ public sealed class HistoryJournal
 
     /// <summary>
     /// Добавляет сэмпл. Сэмпл с тем же временем заменяет последний; более старый, чем последний,
-    /// отбрасывается (журнал хранит монотонную последовательность). Возвращает true, если сэмпл принят.
+    /// отбрасывается (журнал хранит монотонную последовательность). Если часы перевели назад, прежние сэмплы
+    /// сдвигаются вслед за ними: история остаётся непрерывной, а запись не ждёт, пока часы догонят старое время.
+    /// Возвращает true, если сэмпл принят.
     /// </summary>
     public bool Add(HistorySample sample)
     {
@@ -147,6 +171,11 @@ public sealed class HistoryJournal
             if (_count > 0)
             {
                 var newest = At(_count - 1);
+                if (newest.Timestamp - sample.Timestamp > ClockSetBack)
+                {
+                    ShiftUnsafe(sample.Timestamp - Cadence - newest.Timestamp);
+                    newest = At(_count - 1);
+                }
                 if (sample.Timestamp < newest.Timestamp) return false;
                 if (sample.Timestamp == newest.Timestamp)
                 {
@@ -247,6 +276,25 @@ public sealed class HistoryJournal
     }
 
     /// <summary>
+    /// Минимум, среднее и максимум показателя по всем исходным сэмплам за последние <paramref name="window"/>; null — данных нет.
+    /// По точкам графика их считать нельзя: прореживание оставляет только крайние значения.
+    /// </summary>
+    public HistoryStats? GetStats(TimeSpan window, HistoryMetric metric, DateTime? nowLocal = null)
+    {
+        int count = 0;
+        double min = double.PositiveInfinity, max = double.NegativeInfinity, sum = 0;
+        foreach (var sample in GetLast(window, nowLocal))
+        {
+            if (GetMetric(sample, metric) is not double v || !double.IsFinite(v)) continue;
+            count++;
+            sum += v;
+            min = Math.Min(min, v);
+            max = Math.Max(max, v);
+        }
+        return count > 0 ? new HistoryStats(count, min, sum / count, max) : null;
+    }
+
+    /// <summary>
     /// Прореживание: точки группируются по времени, из каждой группы берутся сэмпл с минимумом
     /// и сэмпл с максимумом выбранной метрики (до 2 точек на группу, порядок сохраняется).
     /// Так пики не теряются. Результат содержит не более maxPoints точек.
@@ -316,6 +364,10 @@ public sealed class HistoryJournal
             HistoryMetric.GpuMemTotalMb => sample.GpuMemTotalMb,
             HistoryMetric.GpuClockMhz => sample.GpuClockMhz,
             HistoryMetric.Fps => sample.Fps,
+            HistoryMetric.FrametimeMs => sample.FrametimeMs,
+            HistoryMetric.NetDownMbps => sample.NetDownMbps,
+            HistoryMetric.NetUpMbps => sample.NetUpMbps,
+            HistoryMetric.PingMs => sample.PingMs,
             _ => null,
         };
     }
@@ -361,7 +413,11 @@ public sealed class HistoryJournal
             sb.Append(Number(s.GpuMemTotalMb)).Append(',');
             sb.Append(Number(s.GpuClockMhz)).Append(',');
             sb.Append(Number(s.Fps)).Append(',');
-            sb.Append(Escape(s.FpsApp)).Append("\r\n");
+            sb.Append(Escape(s.FpsApp)).Append(',');
+            sb.Append(Number(s.FrametimeMs)).Append(',');
+            sb.Append(Number(s.NetDownMbps)).Append(',');
+            sb.Append(Number(s.NetUpMbps)).Append(',');
+            sb.Append(Number(s.PingMs)).Append("\r\n");
         }
         return sb.ToString();
     }
@@ -444,6 +500,15 @@ public sealed class HistoryJournal
 
     private HistorySample At(int logicalIndex) =>
         _buffer[(_head - _count + logicalIndex + CapacitySamples) % CapacitySamples]!;
+
+    private void ShiftUnsafe(TimeSpan offset)
+    {
+        for (int i = 0; i < _count; i++)
+        {
+            int slot = (_head - _count + i + CapacitySamples) % CapacitySamples;
+            _buffer[slot] = _buffer[slot]! with { Timestamp = _buffer[slot]!.Timestamp + offset };
+        }
+    }
 
     private void TrimUnsafe()
     {

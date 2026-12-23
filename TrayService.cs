@@ -13,6 +13,7 @@ public sealed class TrayService : IDisposable
     private readonly WinForms.ToolStripMenuItem _settingsItem;
     private readonly WinForms.ToolStripMenuItem _clickThroughItem;
     private readonly WinForms.ToolStripMenuItem _hideItem;
+    private readonly WinForms.ToolStripMenuItem _taskbarStripItem;
     private readonly WinForms.ToolStripMenuItem _autoStartItem;
     private readonly WinForms.ToolStripMenuItem _shortcutItem;
     private readonly WinForms.ToolStripMenuItem _centerItem;
@@ -25,6 +26,7 @@ public sealed class TrayService : IDisposable
     public event Action? ToggleClickThroughRequested;
     public event Action? ToggleAutoStartRequested;
     public event Action? ToggleHideToTongueRequested;
+    public event Action? ToggleTaskbarStripRequested;
     public event Action? CreateShortcutRequested;
     public event Action? ControlCenterRequested;
     public event Action? ExitRequested;
@@ -39,12 +41,14 @@ public sealed class TrayService : IDisposable
             Padding = new WinForms.Padding(4, 5, 4, 5),
         };
 
-        _settingsItem = new WinForms.ToolStripMenuItem("Настройки…\tCtrl+Alt+S");
+        _settingsItem = new WinForms.ToolStripMenuItem("Настройки…");
         _settingsItem.Click += (_, _) => SettingsRequested?.Invoke();
-        _clickThroughItem = new WinForms.ToolStripMenuItem("Клик-сквозь\tCtrl+Alt+L");
+        _clickThroughItem = new WinForms.ToolStripMenuItem("Клик-сквозь");
         _clickThroughItem.Click += (_, _) => ToggleClickThroughRequested?.Invoke();
         _hideItem = new WinForms.ToolStripMenuItem("Скрыть в язычок");
         _hideItem.Click += (_, _) => ToggleHideToTongueRequested?.Invoke();
+        _taskbarStripItem = new WinForms.ToolStripMenuItem("Мини-полоска на панели задач");
+        _taskbarStripItem.Click += (_, _) => ToggleTaskbarStripRequested?.Invoke();
         _autoStartItem = new WinForms.ToolStripMenuItem("Автозапуск с Windows");
         _autoStartItem.Click += (_, _) => ToggleAutoStartRequested?.Invoke();
         _shortcutItem = new WinForms.ToolStripMenuItem("Создать ярлык на рабочем столе");
@@ -58,6 +62,7 @@ public sealed class TrayService : IDisposable
         _menu.Items.Add(_centerItem);
         _menu.Items.Add(_clickThroughItem);
         _menu.Items.Add(_hideItem);
+        _menu.Items.Add(_taskbarStripItem);
         _menu.Items.Add(new WinForms.ToolStripSeparator());
         _menu.Items.Add(_autoStartItem);
         _menu.Items.Add(_shortcutItem);
@@ -105,7 +110,9 @@ public sealed class TrayService : IDisposable
             try
             {
                 _icon.ShowBalloonTip(3500, Loc.T("SysPulse запущен"),
-                    Loc.T("Настройки — Ctrl+Alt+S или правый клик по виджету."),
+                    settings.HotkeysEnabled
+                        ? Loc.Format("Настройки — {0} или правый клик по виджету.", settings.HotkeySettings)
+                        : Loc.T("Настройки — правый клик по виджету."),
                     WinForms.ToolTipIcon.Info);
             }
             catch { }
@@ -114,18 +121,31 @@ public sealed class TrayService : IDisposable
 
     public void UpdateState(AppSettings settings)
     {
-        _settingsItem.Text = Loc.T("Настройки…\tCtrl+Alt+S");
-        _clickThroughItem.Text = Loc.T("Клик-сквозь\tCtrl+Alt+L");
+        _settingsItem.Text = Loc.T("Настройки…");
+        _settingsItem.ShortcutKeyDisplayString = settings.HotkeysEnabled ? settings.HotkeySettings : null;
+        _clickThroughItem.Text = Loc.T("Клик-сквозь");
+        _clickThroughItem.ShortcutKeyDisplayString = settings.HotkeysEnabled ? settings.HotkeyClickThrough : null;
         _hideItem.Text = Loc.T(settings.HiddenToTongue ? "Вернуть из язычка" : "Скрыть в язычок");
         _hideItem.Visible = settings.HideTongueEnabled;
+        _taskbarStripItem.Text = Loc.T("Мини-полоска на панели задач");
+        _taskbarStripItem.Checked = settings.TaskbarStripEnabled;
         _autoStartItem.Text = Loc.T("Автозапуск с Windows");
         _shortcutItem.Text = Loc.T("Создать ярлык на рабочем столе");
         _centerItem.Text = Loc.T("Центр управления…");
         _exitItem.Text = Loc.T("Выход");
-        _icon.Text = Loc.T("SysPulse — системный монитор");
+        SetTooltip(Loc.T("SysPulse — системный монитор"));
         _clickThroughItem.Checked = settings.ClickThrough;
         _autoStartItem.Checked = settings.AutoStart;
     }
+
+    // Windows принимает подсказку значка не длиннее 127 символов, более длинную NotifyIcon отвергает исключением.
+    private void SetTooltip(string text) => _icon.Text = text.Length > 127 ? text[..127] : text;
+
+    /// <summary>Для тестов: подсказка значка и пункты меню в виде «текст\tсочетание».</summary>
+    internal string Tooltip => _icon.Text;
+    internal IReadOnlyList<string> MenuTexts => _menu.Items.OfType<WinForms.ToolStripMenuItem>()
+        .Select(i => string.IsNullOrEmpty(i.ShortcutKeyDisplayString) ? i.Text ?? "" : i.Text + "\t" + i.ShortcutKeyDisplayString)
+        .ToList();
 
     public void ShowMenuAtCursor()
     {
@@ -172,11 +192,11 @@ public sealed class TrayService : IDisposable
             _lastIconKey = "default";
             _icon.Icon = _appIcon;
             _metricIcon?.Dispose(); _metricIcon = null;
-            _icon.Text = "SysPulse — системный монитор";
+            SetTooltip(Loc.T("SysPulse — системный монитор"));
             return;
         }
         string key = mode + "|" + text + "|" + accent.ToArgb();
-        _icon.Text = tip.Length > 63 ? tip[..63] : tip;
+        SetTooltip(tip);
         if (key == _lastIconKey) return;
         try
         {

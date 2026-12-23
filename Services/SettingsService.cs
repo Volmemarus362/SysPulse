@@ -35,6 +35,11 @@ public sealed class SettingsService
     public string? LoadedFromPath { get; private set; }
     public string? LastSavePath { get; private set; }
     public string? LastError { get; private set; }
+    /// <summary>Что случилось с файлом настроек при загрузке — для сообщения пользователю. Пусто, если всё прочиталось.</summary>
+    public LocText LoadProblem { get; private set; }
+
+    // Файл, который существует, но не прочитался: перед первой записью поверх него делаем копию.
+    private string? _unreadPath;
 
     public SettingsService()
     {
@@ -70,6 +75,8 @@ public sealed class SettingsService
     {
         LoadedFromPath = null;
         LastError = null;
+        LoadProblem = LocText.Empty;
+        _unreadPath = null;
 
         // Сначала пробуем самый свежий файл. Повреждённый или недоступный файл пропускаем
         // и переходим к следующему кандидату, а не сбрасываем настройки сразу.
@@ -88,23 +95,82 @@ public sealed class SettingsService
         {
             try
             {
-                string json = File.ReadAllText(candidate.Path);
-                var loaded = JsonSerializer.Deserialize<AppSettings>(json, Options);
-                if (loaded == null) continue;
+                string json = ReadWithRetry(candidate.Path);
+                var loaded = Parse(json, out var dropped);
                 loaded.Normalize();
                 LoadedFromPath = candidate.Path;
+                if (dropped.Count > 0)
+                {
+                    string copy = BackUp(candidate.Path);
+                    LoadProblem = new LocText("Часть настроек не прочиталась и сброшена: {0}. Копия прежнего файла: {1}", string.Join(", ", dropped), copy);
+                    // Иначе та же копия и то же сообщение появлялись бы при каждом запуске.
+                    if (copy != "—") Save(loaded);
+                }
                 return loaded;
             }
             catch (Exception ex)
             {
                 LastError = ex.Message;
                 TryLog($"не удалось прочитать {candidate.Path}: {ex.Message}");
+                if (ex is JsonException) LoadProblem = new LocText("Файл настроек повреждён, загружены запасные значения. Его копия: {0}", BackUp(candidate.Path));
+                else
+                {
+                    _unreadPath = candidate.Path;
+                    LoadProblem = new LocText("Файл настроек сейчас недоступен, загружены запасные значения: {0}", ex.Message);
+                }
             }
         }
 
         var defaults = new AppSettings();
         defaults.Normalize();
         return defaults;
+    }
+
+    /// <summary>Файл бывает кратко занят антивирусом или синхронизацией — это не повод сбрасывать настройки.</summary>
+    private static string ReadWithRetry(string path)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try { return File.ReadAllText(path); }
+            catch (IOException) when (attempt < 5) { Thread.Sleep(100 * attempt); }
+        }
+    }
+
+    /// <summary>
+    /// Читает настройки. Если испорчено отдельное значение (правка руками, файл от другой версии),
+    /// теряется только оно, а не весь файл. Полностью нечитаемый файл — <see cref="JsonException"/>.
+    /// </summary>
+    internal static AppSettings Parse(string json, out List<string> dropped)
+    {
+        dropped = new List<string>();
+        try
+        {
+            if (JsonSerializer.Deserialize<AppSettings>(json, Options) is { } whole) return whole;
+            throw new JsonException("null");
+        }
+        catch (JsonException)
+        {
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) throw;
+            var result = new AppSettings();
+            var known = typeof(AppSettings).GetProperties()
+                .Where(p => p.SetMethod is { IsPublic: true } && !Attribute.IsDefined(p, typeof(System.Text.Json.Serialization.JsonIgnoreAttribute)))
+                .ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+            foreach (var item in doc.RootElement.EnumerateObject())
+            {
+                if (!known.TryGetValue(item.Name, out var property)) continue;
+                try { property.SetValue(result, item.Value.Deserialize(property.PropertyType, Options)); }
+                catch (JsonException) { dropped.Add(item.Name); }
+            }
+            return result;
+        }
+    }
+
+    private static string BackUp(string path)
+    {
+        string copy = path + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        try { File.Copy(path, copy, overwrite: true); return copy; }
+        catch (Exception ex) { TryLog($"не удалось скопировать {path}: {ex.Message}"); return "—"; }
     }
 
     public bool Save(AppSettings settings)
@@ -129,6 +195,11 @@ public sealed class SettingsService
                 // Пишем во временный файл в том же каталоге, затем атомарно заменяем основной:
                 // сбой питания или закрытие окна посреди записи не оставит обрезанный JSON.
                 File.WriteAllText(tmp, json, Utf8NoBom);
+                if (_unreadPath != null)
+                {
+                    if (string.Equals(_unreadPath, Path.Combine(dir, FileName), StringComparison.OrdinalIgnoreCase)) BackUp(_unreadPath);
+                    _unreadPath = null;
+                }
                 File.Move(tmp, Path.Combine(dir, FileName), overwrite: true);
                 LastSavePath = Path.Combine(dir, FileName);
                 return true;

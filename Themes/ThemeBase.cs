@@ -48,10 +48,17 @@ public abstract class WidgetTheme
     public virtual Rect? ToggleButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => null;
     /// <summary>Прямоугольник кнопки полного скрытия в язычок (null, если функция выключена).</summary>
     public virtual Rect? HideButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => null;
+    public virtual Rect? CenterButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => null;
 
+    /// <summary>Подсказка с действующим сочетанием клик-сквозь; пусто, если горячие клавиши выключены.</summary>
+    internal static string ClickThroughHint(AppSettings cfg) =>
+        cfg.HotkeysEnabled ? Loc.T("Клик-сквозь") + " · " + cfg.HotkeyClickThrough : "";
     /// <summary>Подпись под названием: локализованный девиз и ненавязчивая подсказка горячей клавиши клик-сквозь.</summary>
-    protected static string ClickThroughHint => Loc.T("Клик-сквозь · Ctrl+Alt+L");
-    protected static string HeaderSubtitleWithHint(string subtitle) => Loc.T(subtitle) + "  ·  " + ClickThroughHint;
+    internal static string HeaderSubtitleWithHint(string subtitle, AppSettings cfg)
+    {
+        string hint = ClickThroughHint(cfg);
+        return hint.Length == 0 ? Loc.T(subtitle) : Loc.T(subtitle) + "  ·  " + hint;
+    }
 
     /// <summary>Единая кнопка в шапке (свернуть в полоску / спрятать в язычок).</summary>
     protected static void DrawHeaderButton(Painter p, double x, double y, double size, Color accent, bool light, bool hideGlyph)
@@ -90,6 +97,9 @@ public sealed class Painter
 {
     public DrawingContext Dc { get; }
     public double Ppd { get; }
+
+    /// <summary>Для тестов: каждый нарисованный текст и прямоугольник его видимого контура.</summary>
+    [ThreadStatic] internal static Action<FormattedText, Rect>? TextDrawn;
 
     public Painter(DrawingContext dc, double ppd)
     {
@@ -148,7 +158,7 @@ public sealed class Painter
         double maxWidth = 0, FontStyle? style = null, FontStretch? stretch = null, double lineHeight = 0)
     {
         var tf = new Typeface(new FontFamily(family), style ?? FontStyles.Normal, weight, stretch ?? FontStretches.Normal);
-        var ft = new FormattedText(Loc.T(text ?? ""), Fmt.Ru, FlowDirection.LeftToRight, tf, size, brush, Ppd);
+        var ft = new FormattedText(Loc.T(text ?? ""), Loc.Culture, FlowDirection.LeftToRight, tf, size, brush, Ppd);
         if (maxWidth > 0)
         {
             ft.MaxTextWidth = maxWidth;
@@ -159,11 +169,17 @@ public sealed class Painter
         return ft;
     }
 
+    private void Draw(FormattedText ft, Point at)
+    {
+        Dc.DrawText(ft, at);
+        TextDrawn?.Invoke(ft, ft.BuildGeometry(at).Bounds);
+    }
+
     public double DrawText(string text, double x, double y, double size, Brush brush, FontWeight weight, string family,
         double maxWidth = 0, FontStyle? style = null, FontStretch? stretch = null)
     {
         var ft = MakeText(text, size, brush, weight, family, maxWidth, style, stretch);
-        Dc.DrawText(ft, new Point(x, y));
+        Draw(ft, new Point(x, y));
         return ft.Width;
     }
 
@@ -177,14 +193,14 @@ public sealed class Painter
             {
                 var clipped = MakeText(text, size, brush, weight, family, maxWidth, style);
                 clipped.TextAlignment = TextAlignment.Right;
-                Dc.DrawText(clipped, new Point(right - maxWidth, y));
+                Draw(clipped, new Point(right - maxWidth, y));
                 return maxWidth;
             }
-            Dc.DrawText(probe, new Point(right - probe.Width, y));
+            Draw(probe, new Point(right - probe.Width, y));
             return probe.Width;
         }
         var ft = MakeText(text, size, brush, weight, family, 0, style);
-        Dc.DrawText(ft, new Point(right - ft.Width, y));
+        Draw(ft, new Point(right - ft.Width, y));
         return ft.Width;
     }
 
@@ -192,7 +208,7 @@ public sealed class Painter
         FontStretch? stretch = null)
     {
         var ft = MakeText(text, size, brush, weight, family, 0, null, stretch);
-        Dc.DrawText(ft, new Point(cx - ft.Width / 2, y));
+        Draw(ft, new Point(cx - ft.Width / 2, y));
     }
 
     public void DrawTextCenteredIn(string text, double cx, double cy, double size, Brush brush, FontWeight weight, string family,
@@ -225,7 +241,7 @@ public sealed class Painter
         var tf = new Typeface(new FontFamily(family), FontStyles.Normal, weight, FontStretches.Normal);
         Geometry MakeGeometry(string value)
         {
-            var formatted = new FormattedText(value, Fmt.Ru, FlowDirection.LeftToRight, tf, size, Br(Colors.White), Ppd);
+            var formatted = new FormattedText(value, Loc.Culture, FlowDirection.LeftToRight, tf, size, Br(Colors.White), Ppd);
             return formatted.BuildGeometry(new Point(0, 0));
         }
         string label = Loc.T(text.Trim());
@@ -283,6 +299,7 @@ public sealed class Painter
         Dc.DrawGeometry(null, Stroke(Br(halo), 2.1), geo);
         Dc.DrawGeometry(Br(bright), null, geo);
         for (int i = 0; i < pushes; i++) Dc.Pop();
+        TextDrawn?.Invoke(MakeText(label, size, Br(bright), weight, family), new Rect(left, cy - b.Height / 2, textWidth, b.Height));
         return pillW;
     }
 
@@ -291,7 +308,7 @@ public sealed class Painter
     {
         if (string.IsNullOrEmpty(text)) return 0;
         var tf = new Typeface(new FontFamily(family), style ?? FontStyles.Normal, weight, stretch ?? FontStretches.Normal);
-        var ft = new FormattedText(Loc.T(text), Fmt.Ru, FlowDirection.LeftToRight, tf, size, brush, Ppd);
+        var ft = new FormattedText(Loc.T(text), Loc.Culture, FlowDirection.LeftToRight, tf, size, brush, Ppd);
         Geometry geo = ft.BuildGeometry(new Point(0, 0));
         Rect b = geo.Bounds;
         if (b.IsEmpty || b.Width <= 0 || b.Height <= 0 || double.IsNaN(b.Width) || double.IsNaN(b.Height)) return 0;
@@ -309,6 +326,7 @@ public sealed class Painter
         pushes++;
         Dc.DrawGeometry(brush, null, geo);
         for (int i = 0; i < pushes; i++) Dc.Pop();
+        TextDrawn?.Invoke(ft, new Rect(cx - b.Width * scale / 2, cy - b.Height * scale / 2, b.Width * scale, b.Height * scale));
         return b.Width * scale;
     }
 
@@ -492,7 +510,7 @@ public sealed class CardTheme : WidgetTheme
         return h + 2 * _sp.ShadowMargin;
     }
 
-    private string Lab(string text) => _sp.UppercaseLabels ? text.ToUpper(Fmt.Ru) : text;
+    private string Lab(string text) => _sp.UppercaseLabels ? text.ToUpper(Loc.Culture) : text;
 
     public override void Render(DrawingContext dc, double width, double height, SensorSnapshot s, AppSettings cfg, double ppd)
     {
@@ -501,7 +519,7 @@ public sealed class CardTheme : WidgetTheme
             CompactRenderer.Render(dc, width, height, s, cfg, ppd, new CompactPalette(
                 _sp.BgTop, _sp.BgBottom, _sp.Border, _sp.Text, _sp.Muted, _sp.Dim,
                 _sp.Accent, _sp.Accent2, _sp.Accent, _sp.Accent2, _sp.Good,
-                HeaderSubtitleWithHint(_sp.HeaderSubtitle), _sp.Mono ? "Consolas" : _sp.NumFont));
+                HeaderSubtitleWithHint(_sp.HeaderSubtitle, cfg), _sp.Mono ? "Consolas" : _sp.NumFont));
             return;
         }
         var p = new Painter(dc, ppd);
@@ -611,12 +629,12 @@ public sealed class CardTheme : WidgetTheme
         var titleBrush = Painter.Br(_sp.Text);
         var mutedBrush = Painter.Br(_sp.Muted);
         double titleW = p.DrawText(_sp.HeaderTitle, tx, y + 1, 15.5, titleBrush, FontWeights.Bold, _sp.BodyFont);
-        p.DrawText(HeaderSubtitleWithHint(_sp.HeaderSubtitle), tx + 0.5, y + 21, 7.8, Painter.Br(Painter.WithAlpha(_sp.Muted, 205)), FontWeights.SemiBold, _sp.BodyFont, right - tx - 4);
+        p.DrawText(HeaderSubtitleWithHint(_sp.HeaderSubtitle, cfg), tx + 0.5, y + 21, 7.8, Painter.Br(Painter.WithAlpha(_sp.Muted, 205)), FontWeights.SemiBold, _sp.BodyFont, right - tx - 4);
 
         // Справа: две компактные кнопки, а время — слева от них на верхней строке, чтобы не перекрывать кнопки.
         double bs = 22, gap = 6, by = y + 0.5;
         double leftButtonX = right - bs - (cfg.HideTongueEnabled ? bs + gap : 0);
-        p.DrawTextRight(s.Time.ToString("HH:mm:ss"), leftButtonX - 8, y + 6.4, 9.2, Painter.Br(_sp.Muted), FontWeights.Normal, _sp.Mono ? "Consolas" : "Bahnschrift");
+        p.DrawTextRight(s.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture), leftButtonX - 8, y + 6.4, 9.2, Painter.Br(_sp.Muted), FontWeights.Normal, _sp.Mono ? "Consolas" : "Bahnschrift");
         double bx = right - bs;
         _hideRect = null;
         if (cfg.HideTongueEnabled)
@@ -730,12 +748,12 @@ public sealed class CardTheme : WidgetTheme
             double x = ix;
             if (mem)
             {
-                string t = ok && s.GpuMemTotalMb > 0 ? $"VRAM {Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0")} / {Fmt.N(s.GpuMemTotalMb / 1024.0, "0.0")} ГБ" : "VRAM —";
+                string t = ok && s.GpuMemTotalMb > 0 ? "VRAM " + Loc.Format("{0} / {1} ГБ", Fmt.N(s.GpuMemUsedMb / 1024.0, "0.0"), Fmt.N(s.GpuMemTotalMb / 1024.0, "0.0")) : "VRAM —";
                 x += DrawChip(p, x, cy, t);
             }
             if (pow)
             {
-                string t = ok ? $"{Fmt.N(s.GpuPowerW)} Вт" : "— Вт";
+                string t = Loc.Format("{0} Вт", ok ? Fmt.N(s.GpuPowerW) : "—");
                 DrawChip(p, x, cy, t);
             }
         }
@@ -837,7 +855,7 @@ public sealed class CardTheme : WidgetTheme
             cy += 4;
             double top = cy;
             p.DrawText($"{Fmt.N(s.RamLoadPercent)}%", ix, top - 2, 26, text, _sp.NumWeight, _sp.NumFont);
-            p.DrawTextRight($"{Fmt.N(s.RamUsedGb, "0.0")} / {Fmt.N(s.RamTotalGb, "0.0")} ГБ", right, top + 9, 10.5, muted, FontWeights.SemiBold, _sp.BodyFont);
+            p.DrawTextRight(Loc.Format("{0} / {1} ГБ", Fmt.N(s.RamUsedGb, "0.0"), Fmt.N(s.RamTotalGb, "0.0")), right, top + 9, 10.5, muted, FontWeights.SemiBold, _sp.BodyFont);
             cy += 26 + 6;
             p.RoundRect(Painter.Br(Painter.WithAlpha(_sp.Text, _sp.Light ? (byte)18 : (byte)28)), null, 0, ix, cy, InnerWidth, 6, 3);
             double fw = Math.Max(6, InnerWidth * Fmt.Clamp(s.RamLoadPercent, 0, 100) / 100.0);

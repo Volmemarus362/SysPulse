@@ -15,7 +15,7 @@ public sealed class FanControlOptions
     /// <summary>Гистерезис пресетов по проценту: канал не трогается, пока цель не отклонилась на эту величину.</summary>
     public double HysteresisPercent { get; init; } = FanProtocol.DefaultHysteresisPercent;
     /// <summary>Минимальный ручной процент (защита от остановки вентилятора); ниже — ограничивается.</summary>
-    public double MinimumManualPercent { get; init; } = 20.0;
+    public double MinimumManualPercent { get; init; } = FanProtocol.MinimumManualPercent;
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(3);
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(3);
     /// <summary>Сколько ждать запуск повышенного помощника после StartAsync (один UAC-запрос).</summary>
@@ -51,8 +51,8 @@ public sealed class FanControlService : IDisposable
     private double? _gpuC;
     private double? _maxC;
     private bool _overheat;
-    private string _statusText;
-    private string _error = "";
+    private LocText _statusText;
+    private LocText _error;
     private string _lastSafetyReason = "";
     private DateTimeOffset? _lastSafetyAt;
     private DateTime _lastPresetApplyUtc = DateTime.MinValue;
@@ -111,21 +111,19 @@ public sealed class FanControlService : IDisposable
         ThrowIfDisposed();
         if (!_client.IsConnected)
         {
-            string? helperProblem = await EnsureHelperReadyAsync(startHelperIfNeeded, ct).ConfigureAwait(false);
-            if (helperProblem != null)
+            LocText? helperProblem = await EnsureHelperReadyAsync(startHelperIfNeeded, ct).ConfigureAwait(false);
+            if (helperProblem is LocText problem)
             {
                 lock (_sync)
                 {
                     _connected = false;
-                    _mode = FanMode.Auto;
-                    _presetApplied.Clear();
-                    _statusText = helperProblem;
-                    _error = helperProblem;
+                    ResetToAutoLocked();
+                    _statusText = problem;
+                    _error = problem;
                 }
-                return new FanOperationResult(false, helperProblem, Publish());
+                return new FanOperationResult(false, problem, Publish());
             }
 
-            Exception? lastError = null;
             var sw = Stopwatch.StartNew();
             while (true)
             {
@@ -137,10 +135,9 @@ public sealed class FanControlService : IDisposable
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {
-                    lastError = ex;
                     if (sw.Elapsed >= _options.ConnectTimeout)
                     {
-                        string msg = "Не удалось подключиться к каналу управления вентиляторами: " + (lastError?.Message ?? "таймаут");
+                        var msg = new LocText("Не удалось подключиться к каналу управления вентиляторами: {0}", LocText.From(ex));
                         lock (_sync)
                         {
                             _connected = false;
@@ -167,7 +164,7 @@ public sealed class FanControlService : IDisposable
             catch (Exception ex)
             {
                 try { _client.Disconnect(); } catch { }
-                string msg = "Помощник не ответил на приветствие: " + ex.Message;
+                var msg = new LocText("Помощник не ответил на приветствие: {0}", LocText.From(ex));
                 lock (_sync)
                 {
                     _connected = false;
@@ -182,10 +179,9 @@ public sealed class FanControlService : IDisposable
             {
                 wasPreset = _mode != FanMode.Auto;
                 // После ручного подключения/переподключения безопасно начинаем с Auto.
-                _mode = FanMode.Auto;
-                _presetApplied.Clear();
+                ResetToAutoLocked();
             }
-            if (wasPreset) RaiseSafetyTripped("reconnect");
+            if (wasPreset) RaiseSafetyTripped(FanSafety.Reconnect);
             var snap = ApplyResponse(hello);
             return new FanOperationResult(snap.Connected, snap.StatusText, snap);
         }
@@ -194,7 +190,7 @@ public sealed class FanControlService : IDisposable
         return new FanOperationResult(s.Connected, s.StatusText, s);
     }
 
-    private async Task<string?> EnsureHelperReadyAsync(bool startHelperIfNeeded, CancellationToken ct)
+    private async Task<LocText?> EnsureHelperReadyAsync(bool startHelperIfNeeded, CancellationToken ct)
     {
         if (_helper == null) return null;
         if (_helper.IsConnected) return null;
@@ -205,7 +201,7 @@ public sealed class FanControlService : IDisposable
                 try { await _helper.StartAsync().ConfigureAwait(false); }
                 catch (Exception ex)
                 {
-                    return "Не удалось запустить повышенного помощника: " + ex.Message;
+                    return new LocText("Не удалось запустить помощника: {0}", LocText.From(ex));
                 }
             }
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -223,10 +219,7 @@ public sealed class FanControlService : IDisposable
         }
         if (!_helper.IsConnected)
         {
-            string status = _helper.StatusText ?? "";
-            string msg = "Повышенный помощник не запущен — управление вентиляторами недоступно." +
-                         (status.Length > 0 ? " " + status : "");
-            return msg;
+            return LocText.Join(" ", new[] { new LocText("Повышенный помощник не запущен — управление вентиляторами недоступно."), _helper.StatusText });
         }
         return null;
     }
@@ -250,7 +243,7 @@ public sealed class FanControlService : IDisposable
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            HandleTransportLost("connection-lost: " + ex.Message);
+            HandleTransportLost(FanSafety.ConnectionLost, LocText.From(ex));
             return Array.Empty<FanDeviceInfo>();
         }
     }
@@ -281,11 +274,12 @@ public sealed class FanControlService : IDisposable
         if (!await EnsureConnectedSilentlyAsync(ct).ConfigureAwait(false)) return NotConnectedResult();
 
         var dev = FindDevice(channelId);
-        if (dev == null) return Fail("неизвестный канал: " + channelId);
+        if (dev == null) return Fail(new LocText("неизвестный или недоступный канал: {0}", channelId));
         if (!dev.Available || !dev.SupportsSoftwareControl)
         {
-            return Fail("канал недоступен для управления: " + dev.Name +
-                        (dev.UnavailableReason.Length > 0 ? " (" + dev.UnavailableReason + ")" : ""));
+            return Fail(dev.UnavailableReason.IsEmpty
+                ? new LocText("канал недоступен для управления: {0}", dev.Name)
+                : new LocText("канал недоступен для управления: {0} ({1})", dev.Name, dev.UnavailableReason));
         }
         double lo = Math.Max(dev.MinPercent, Math.Min(_options.MinimumManualPercent, dev.MaxPercent));
         double hi = dev.MaxPercent;
@@ -327,7 +321,7 @@ public sealed class FanControlService : IDisposable
         _ = Task.Run(async () =>
         {
             try { await PollCoreAsync(CancellationToken.None).ConfigureAwait(false); }
-            catch (Exception ex) { HandleTransportLost("poll-error: " + ex.Message); }
+            catch (Exception ex) { HandleTransportLost(FanSafety.ConnectionLost, LocText.From(ex)); }
             finally { Interlocked.Exchange(ref _polling, 0); }
         });
     }
@@ -355,14 +349,13 @@ public sealed class FanControlService : IDisposable
                 {
                     hadState = _connected || _mode != FanMode.Auto;
                     _connected = false;
-                    _mode = FanMode.Auto;
-                    _presetApplied.Clear();
+                    ResetToAutoLocked();
                     _statusText = "Повышенный помощник не запущен";
                 }
                 if (hadState)
                 {
                     Publish();
-                    RaiseSafetyTripped("helper-disconnected");
+                    RaiseSafetyTripped(FanSafety.HelperDisconnected);
                 }
                 return;
             }
@@ -374,18 +367,13 @@ public sealed class FanControlService : IDisposable
                 {
                     hadState = _connected || _mode != FanMode.Auto;
                     _connected = false;
-                    _mode = FanMode.Auto;
-                    _presetApplied.Clear();
+                    ResetToAutoLocked();
                     _statusText = "Канал управления вентиляторами недоступен";
                 }
                 if (hadState)
                 {
                     Publish();
-                    RaiseSafetyTripped("connection-lost");
-                }
-                else if (_connected)
-                {
-                    Publish();
+                    RaiseSafetyTripped(FanSafety.ConnectionLost);
                 }
                 return;
             }
@@ -413,13 +401,13 @@ public sealed class FanControlService : IDisposable
         double? temp = CurrentTemp(resp);
         if (resp.Overheat || (temp.HasValue && temp.Value >= _options.OverheatLimitC))
         {
-            await SetAllAutoCoreAsync("overheat", ct).ConfigureAwait(false);
+            await SetAllAutoCoreAsync(FanSafety.Overheat, ct).ConfigureAwait(false);
             return;
         }
         if (!temp.HasValue)
         {
             // Пресет не может работать без температуры — безопасный откат в Auto.
-            await SetAllAutoCoreAsync("no-temperature", ct).ConfigureAwait(false);
+            await SetAllAutoCoreAsync(FanSafety.NoTemperature, ct).ConfigureAwait(false);
             return;
         }
 
@@ -447,13 +435,13 @@ public sealed class FanControlService : IDisposable
         double? temp = CurrentTemp(status);
         if (!temp.HasValue)
         {
-            await SetAllAutoCoreAsync("no-temperature", ct).ConfigureAwait(false);
+            await SetAllAutoCoreAsync(FanSafety.NoTemperature, ct).ConfigureAwait(false);
             return new FanOperationResult(false, "Нет данных о температуре — пресет не применён, вентиляторы переведены в Auto.", Publish());
         }
         if (status.Overheat || temp.Value >= _options.OverheatLimitC)
         {
-            await SetAllAutoCoreAsync("overheat", ct).ConfigureAwait(false);
-            return new FanOperationResult(false, $"Температура {temp.Value:0.#} °C достигла предела {_options.OverheatLimitC:0.#} °C — вентиляторы переведены в Auto.", Publish());
+            await SetAllAutoCoreAsync(FanSafety.Overheat, ct).ConfigureAwait(false);
+            return new FanOperationResult(false, new LocText("Температура {0:0.#}°C достигла предела {1:0.#}°C — вентиляторы переведены в Auto.", temp.Value, _options.OverheatLimitC), Publish());
         }
 
         double raw = curve.Evaluate(temp.Value);
@@ -485,6 +473,7 @@ public sealed class FanControlService : IDisposable
             if (resp.Ok && !resp.Overheat)
             {
                 _mode = preset.ToMode();
+                _manual.Clear();
                 _presetApplied.Clear();
                 foreach (var kv in expected) _presetApplied[kv.Key] = kv.Value;
                 _lastPresetApplyUtc = DateTime.UtcNow;
@@ -492,13 +481,24 @@ public sealed class FanControlService : IDisposable
             }
             else
             {
-                _mode = FanMode.Auto;
-                _presetApplied.Clear();
+                ResetToAutoLocked();
             }
         }
         var snap = Publish();
-        string okText = $"Пресет «{preset.ToMode().ToDisplayName()}» применён: температура {temp.Value:0.#} °C, цель {Math.Round(raw)}%";
-        return new FanOperationResult(resp.Ok, resp.Ok ? okText : "Пресет не применён: " + resp.Error, snap);
+        return new FanOperationResult(resp.Ok, resp.Ok
+            ? new LocText("Пресет «{0}» применён: температура {1:0.#}°C, цель {2:0}%", new LocText(preset.ToMode().ToDisplayName()), temp.Value, Math.Round(raw))
+            : new LocText("Пресет не применён: {0}", resp.Error), snap);
+    }
+
+    /// <summary>
+    /// Все каналы у прошивки. Ручные проценты забываем вместе с режимом: иначе следующая настройка одного
+    /// вентилятора молча вернула бы и старые значения остальных, в том числе те, что привели к перегреву.
+    /// </summary>
+    private void ResetToAutoLocked()
+    {
+        _mode = FanMode.Auto;
+        _presetApplied.Clear();
+        _manual.Clear();
     }
 
     private async Task<FanOperationResult> ApplyManualProfileAsync(CancellationToken ct)
@@ -506,7 +506,7 @@ public sealed class FanControlService : IDisposable
         Dictionary<string, double> manual;
         lock (_sync) manual = new Dictionary<string, double>(_manual, StringComparer.Ordinal);
         if (manual.Count == 0)
-            return new FanOperationResult(false, "Ручные значения не заданы — сначала вызовите ApplyManualAsync.", Publish());
+            return new FanOperationResult(false, "Ручные значения не заданы — выберите процент хотя бы для одного вентилятора.", Publish());
 
         FanDeviceInfo[] devices;
         lock (_sync) devices = _devices;
@@ -533,7 +533,7 @@ public sealed class FanControlService : IDisposable
             return new FanOperationResult(false, "Связь с помощником потеряна при переводе в Auto.", Publish());
         if (!auto.Ok)
         {
-            lock (_sync) { _mode = FanMode.Auto; _presetApplied.Clear(); }
+            lock (_sync) ResetToAutoLocked();
             return new FanOperationResult(false, auto.Error, Publish());
         }
 
@@ -549,12 +549,12 @@ public sealed class FanControlService : IDisposable
 
         lock (_sync)
         {
-            _mode = resp.Ok && !resp.Overheat ? FanMode.Manual : FanMode.Auto;
-            _presetApplied.Clear();
+            if (resp.Ok && !resp.Overheat) { _mode = FanMode.Manual; _presetApplied.Clear(); }
+            else ResetToAutoLocked();
             if (!resp.Ok) _error = resp.Error;
         }
         var snap = Publish();
-        return new FanOperationResult(resp.Ok, resp.Ok ? "Ручной режим применён" : "Ручной режим не применён: " + resp.Error, snap);
+        return new FanOperationResult(resp.Ok, resp.Ok ? "Ручной режим применён" : new LocText("Ручной режим не применён: {0}", resp.Error), snap);
     }
 
     private async Task<FanOperationResult> ReleaseAllCoreAsync(CancellationToken ct)
@@ -567,8 +567,7 @@ public sealed class FanControlService : IDisposable
     {
         lock (_sync)
         {
-            _mode = FanMode.Auto;
-            _presetApplied.Clear();
+            ResetToAutoLocked();
             if (!string.IsNullOrEmpty(safetyReason))
             {
                 _lastSafetyReason = safetyReason;
@@ -594,14 +593,9 @@ public sealed class FanControlService : IDisposable
             if (!string.IsNullOrEmpty(safetyReason)) RaiseSafetyTripped(safetyReason);
             return new FanOperationResult(false, resp.Error, snap);
         }
-        string msg = safetyReason switch
-        {
-            "overheat" => "Перегрев: вентиляторы переведены в Auto",
-            "no-temperature" => "Нет данных температуры: вентиляторы переведены в Auto",
-            "apply-error" => "Ошибка применения: вентиляторы переведены в Auto",
-            null or "" => "Все вентиляторы переведены в Auto",
-            _ => "Вентиляторы переведены в Auto: " + safetyReason,
-        };
+        LocText msg = string.IsNullOrEmpty(safetyReason)
+            ? "Все вентиляторы переведены в Auto"
+            : new LocText("Вентиляторы переведены в Auto: {0}", FanSafety.Describe(safetyReason));
         if (!string.IsNullOrEmpty(safetyReason)) RaiseSafetyTripped(safetyReason);
         return new FanOperationResult(true, msg, snap);
     }
@@ -660,8 +654,7 @@ public sealed class FanControlService : IDisposable
             }
             else
             {
-                _mode = FanMode.Auto;
-                _presetApplied.Clear();
+                ResetToAutoLocked();
                 _error = resp.Error;
                 ok = false;
             }
@@ -669,7 +662,7 @@ public sealed class FanControlService : IDisposable
         if (!ok)
         {
             Publish();
-            RaiseSafetyTripped("apply-error");
+            RaiseSafetyTripped(FanSafety.ApplyError);
         }
     }
 
@@ -691,10 +684,9 @@ public sealed class FanControlService : IDisposable
             lock (_sync)
             {
                 wasPreset = _mode != FanMode.Auto;
-                _mode = FanMode.Auto;
-                _presetApplied.Clear();
+                ResetToAutoLocked();
             }
-            if (wasPreset) RaiseSafetyTripped("reconnect");
+            if (wasPreset) RaiseSafetyTripped(FanSafety.Reconnect);
             ApplyResponse(hello);
             return hello.Ok;
         }
@@ -702,7 +694,7 @@ public sealed class FanControlService : IDisposable
         catch (Exception ex)
         {
             try { _client.Disconnect(); } catch { }
-            lock (_sync) _error = "нет связи с помощником: " + ex.Message;
+            lock (_sync) _error = new LocText("нет связи с помощником: {0}", LocText.From(ex));
             return false;
         }
     }
@@ -718,7 +710,7 @@ public sealed class FanControlService : IDisposable
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            HandleTransportLost("connection-lost: " + ex.Message);
+            HandleTransportLost(FanSafety.ConnectionLost, LocText.From(ex));
             return null;
         }
     }
@@ -734,21 +726,19 @@ public sealed class FanControlService : IDisposable
             _gpuC = resp.GpuTempC;
             _maxC = resp.MaxTempC;
             _overheat = resp.Overheat;
-            _error = resp.Ok ? "" : resp.Error;
-            if (resp.Ok && string.IsNullOrEmpty(_error)) _statusText = "Канал управления вентиляторами активен";
+            _error = resp.Ok ? LocText.Empty : resp.Error;
+            if (resp.Ok) _statusText = "Канал управления вентиляторами активен";
 
             if (!string.IsNullOrEmpty(resp.SafetyResetReason))
             {
                 safety = resp.SafetyResetReason;
-                _mode = FanMode.Auto;
-                _presetApplied.Clear();
+                ResetToAutoLocked();
                 _lastSafetyReason = safety;
                 _lastSafetyAt = DateTimeOffset.Now;
             }
             else if (resp.Overheat && _mode != FanMode.Auto)
             {
-                _mode = FanMode.Auto;
-                _presetApplied.Clear();
+                ResetToAutoLocked();
             }
         }
         var snap = Publish();
@@ -756,7 +746,7 @@ public sealed class FanControlService : IDisposable
         return snap;
     }
 
-    private void HandleTransportLost(string reason)
+    private void HandleTransportLost(string reason, LocText detail = default)
     {
         try { _client.Disconnect(); } catch { }
         bool notify = false;
@@ -764,14 +754,13 @@ public sealed class FanControlService : IDisposable
         {
             bool hadState = _connected || _mode != FanMode.Auto;
             _connected = false;
-            _mode = FanMode.Auto;
-            _presetApplied.Clear();
+            ResetToAutoLocked();
             _statusText = _helper == null
                 ? "Канал управления вентиляторами потерян — помощник вернёт каналы в Auto сам"
                 : (_helper.IsConnected
                     ? "Канал команд потерян; телеметрия помощника активна"
                     : "Помощник не запущен");
-            _error = reason;
+            _error = detail.IsEmpty ? FanSafety.Describe(reason) : detail;
             if (hadState)
             {
                 _lastSafetyReason = reason;
@@ -791,7 +780,7 @@ public sealed class FanControlService : IDisposable
         if (_client.IsConnected)
         {
             try { _client.Disconnect(); } catch { }
-            HandleTransportLost("helper-disconnected");
+            HandleTransportLost(FanSafety.HelperDisconnected);
         }
     }
 
@@ -858,29 +847,27 @@ public sealed class FanControlService : IDisposable
         lock (_sync) return _devices.FirstOrDefault(d => string.Equals(d.Id, channelId, StringComparison.Ordinal));
     }
 
-    private FanOperationResult Fail(string message)
+    private FanOperationResult Fail(LocText message)
     {
         var snap = Publish();
         return new FanOperationResult(false, message, snap);
     }
 
-    private FanOperationResult NotConnectedResult(string? message = null)
+    private FanOperationResult NotConnectedResult()
     {
         bool notify = false;
         lock (_sync)
         {
             bool hadState = _connected || _mode != FanMode.Auto;
-            _mode = FanMode.Auto;
-            _presetApplied.Clear();
+            ResetToAutoLocked();
             _connected = false;
-            if (message != null) _error = message;
-            if (_statusText.Length == 0) _statusText = "Канал управления вентиляторами не подключён";
+            if (_statusText.IsEmpty) _statusText = "Канал управления вентиляторами не подключён";
             notify = hadState;
         }
         var snap = Publish();
-        if (notify) RaiseSafetyTripped("connection-lost");
+        if (notify) RaiseSafetyTripped(FanSafety.ConnectionLost);
         return new FanOperationResult(false,
-            message ?? "Канал управления вентиляторами не подключён. Помощник не запущен или канал команд недоступен.", snap);
+            "Канал управления вентиляторами не подключён. Помощник не запущен или канал команд недоступен.", snap);
     }
 
     private void ThrowIfDisposed()
@@ -919,8 +906,7 @@ public sealed class FanControlService : IDisposable
         }
         lock (_sync)
         {
-            _mode = FanMode.Auto;
-            _presetApplied.Clear();
+            ResetToAutoLocked();
             _connected = false;
         }
         try { _client.Dispose(); } catch { }

@@ -25,5 +25,13 @@ jobs:
         run: dotnet build .\SysPulse.csproj -c Release -r win-x64 --no-restore
       - name: Updater parser tests
         run: dotnet run --project .\tests\UpdaterTests\UpdaterTests.csproj -c Release -- --offline
+      - name: Feature tests (HID, Autopsy, Profiles, WebPanel, QR, Alerts)
+        run: dotnet run --project .\tests\FeatureTests\FeatureTests.csproj -c Release
       - name: Check NuGet vulnerabilities
         run: dotnet list .\SysPulse.csproj package --vulnerable --include-transitive
+      # Сценарий установщика проверяется до тега: иначе ошибка в нём сорвала бы уже объявленный релиз.
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          pwsh -NoProfile -File .\scripts\package-release.ps1

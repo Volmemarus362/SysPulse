@@ -314,11 +314,6 @@
                         <TextBlock x:Name="HeaderSubtitleText" Text="Изменения применяются сразу — виджет обновляется на лету" FontSize="10.8" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" />
                     </StackPanel>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,25,70,0">
-                    <Button x:Name="LangRuButton" Style="{StaticResource SegmentButton}" Content="RU" Width="44" Height="30" Padding="0" FontSize="11" Margin="3,0" Tag="ru" Click="Language_Click" />
-                    <Button x:Name="LangEnButton" Style="{StaticResource SegmentButton}" Content="EN" Width="44" Height="30" Padding="0" FontSize="11" Margin="3,0" Tag="en" Click="Language_Click" />
-                    <Button x:Name="LangZhButton" Style="{StaticResource SegmentButton}" Content="中文" Width="50" Height="30" Padding="0" FontSize="11" Margin="3,0" Tag="zh" Click="Language_Click" />
-                </StackPanel>
                 <Button x:Name="CloseButton" Style="{StaticResource IconButton}" Content="✕" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,24,23,0" Click="Close_Click" ToolTip="Закрыть (Esc)" />
             </Grid>
 
@@ -361,6 +356,9 @@
                     </Border.Background>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="0,0,10,2">
+                            <TextBlock x:Name="LanguageTitleText" Style="{StaticResource SectionLabel}" Text="ЯЗЫК ИНТЕРФЕЙСА" Margin="5,2,0,5" />
+                            <UniformGrid x:Name="LanguageButtonsPanel" Columns="5" Margin="0,0,0,12" />
+
                             <TextBlock x:Name="FormatTitleText" Style="{StaticResource SectionLabel}" Text="ФОРМАТ ОТОБРАЖЕНИЯ" Margin="5,2,0,6" />
                             <UniformGrid Columns="2" Margin="0,0,0,2">
                                 <Button x:Name="FormatVerticalButton" Style="{StaticResource SegmentButton}" Content="▥  Вертикальный · карточки" Height="42" Click="Format_Click" ToolTip="Компактные карточки с графиками и полосками" />
@@ -399,10 +397,10 @@
                             <TextBlock x:Name="BehaviorTitleText" Style="{StaticResource SectionLabel}" Text="ПОВЕДЕНИЕ" Margin="5,13,0,8" />
                             <CheckBox x:Name="TopmostCheck" Style="{StaticResource CheckBoxBase}" Content="Поверх всех окон" Margin="5,0,0,8" Checked="Topmost_Changed" Unchecked="Topmost_Changed" />
                             <CheckBox x:Name="ShowClockCheck" Style="{StaticResource CheckBoxBase}" Content="Показывать часы в шапке виджета" Margin="5,0,0,8" Checked="ShowClock_Changed" Unchecked="ShowClock_Changed" />
-                            <CheckBox x:Name="ClickThroughCheck" Style="{StaticResource CheckBoxBase}" Content="Клик-сквозь  (Ctrl+Alt+L)" Margin="5,0,0,8" Checked="ClickThrough_Changed" Unchecked="ClickThrough_Changed" />
-                            <CheckBox x:Name="CompactCheck" Style="{StaticResource CheckBoxBase}" Content="Компактная полоска: FPS · ГП · ЦП" Margin="5,0,0,8" Checked="Compact_Changed" Unchecked="Compact_Changed" ToolTip="Скрывает всё, кроме названия и трёх главных показателей. Повторное нажатие на кнопку рядом с LIVE разворачивает виджет" />
+                            <CheckBox x:Name="ClickThroughCheck" Style="{StaticResource CheckBoxBase}" Content="Клик-сквозь" Margin="5,0,0,8" Checked="ClickThrough_Changed" Unchecked="ClickThrough_Changed" />
+                            <CheckBox x:Name="CompactCheck" Style="{StaticResource CheckBoxBase}" Content="Компактная полоска: FPS · ГП · ЦП" Margin="5,0,0,8" Checked="Compact_Changed" Unchecked="Compact_Changed" />
                             <CheckBox x:Name="CompactTempsCheck" Style="{StaticResource CheckBoxBase}" Content="Температуры ГП и ЦП в компактной полоске" FontSize="11.5" Margin="24,0,0,8" Checked="CompactTemps_Changed" Unchecked="CompactTemps_Changed" />
-                            <CheckBox x:Name="HideTongueCheck" Style="{StaticResource CheckBoxBase}" Content="Язычок у верхнего края: полностью прятать виджет" Margin="5,0,0,8" Checked="HideTongue_Changed" Unchecked="HideTongue_Changed" ToolTip="Маленькая вкладка остаётся на краю экрана. Нажмите на неё, чтобы вернуть виджет. Отключите, если функция не нужна." />
+                            <CheckBox x:Name="HideTongueCheck" Style="{StaticResource CheckBoxBase}" Content="Язычок у верхнего края: полностью прятать виджет" Margin="5,0,0,8" Checked="HideTongue_Changed" Unchecked="HideTongue_Changed" />
                             <CheckBox x:Name="AutoStartCheck" Style="{StaticResource CheckBoxBase}" Content="Автозапуск при входе в Windows" Margin="5,0,0,10" Checked="AutoStart_Changed" Unchecked="AutoStart_Changed" />
                             <Button x:Name="CreateShortcutButton" Style="{StaticResource GhostButton}" Content="Создать ярлык на рабочем столе" HorizontalAlignment="Left" Margin="5,0,0,0" Click="CreateShortcut_Click" />
                             <TextBlock x:Name="CreateShortcutStatusText" Text="" FontSize="10.2" Foreground="#7C8DA3" TextWrapping="Wrap" Margin="5,6,4,0" />

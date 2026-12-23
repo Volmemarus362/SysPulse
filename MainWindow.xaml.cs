@@ -19,7 +19,7 @@ public partial class MainWindow : Window
 
     private readonly MonitorService _monitor;
     private readonly AppSettings _settings;
-    private readonly SettingsService _store;
+    private readonly Action _save;
     private WidgetTheme _theme;
     private IntPtr _hwnd;
     private HwndSource? _source;
@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private string _lastThemeId;
     private bool _lastCompact;
     private double _lastScale;
+    private string _registeredHotkeys = "";
 
     private enum RepositionMode { KeepTopLeft = 0, KeepTopRight = 1, KeepCenter = 2, CenterScreen = 3, ClampTopLeft = 4, KeepCompactAnchor = 5 }
     private bool _repositionPending;
@@ -41,20 +42,26 @@ public partial class MainWindow : Window
     private TongueWindow? _tongue;
 
     public event Action? SettingsRequested;
+    public event Action? ControlCenterRequested;
     public event Action? ToggleClickThroughRequested;
     public event Action? ContextMenuRequested;
     public event Action? ToggleCompactRequested;
     public event Action<int>? ZoomStepRequested;
     public event Action? GripResizeCompleted;
     public event Action? HiddenStateChanged;
+    /// <summary>Пользователь сам передвинул или растянул виджет (в отличие от перестановки после смены вида).</summary>
+    public event Action? UserMoved;
+    /// <summary>Сочетания клавиш, которые Windows не отдала: их уже держит другая программа.</summary>
+    public event Action<string>? HotkeysUnavailable;
 
     public bool IsHiddenToTongue => _settings.HiddenToTongue;
 
-    public MainWindow(MonitorService monitor, AppSettings settings, SettingsService store)
+    /// <param name="save">Записать настройки. Как именно — решает приложение: временные значения профиля игры в файл не попадают.</param>
+    public MainWindow(MonitorService monitor, AppSettings settings, Action save)
     {
         _monitor = monitor;
         _settings = settings;
-        _store = store;
+        _save = save;
         _theme = ThemeRegistry.For(settings);
         _lastFormat = settings.Format;
         _lastThemeId = _theme.Id;
@@ -71,6 +78,7 @@ public partial class MainWindow : Window
         View.ResizeRectRequested += OnResizeRectRequested;
         View.ResizeCompleted += OnResizeCompleted;
         View.HideTongueRequested += HideToTongue;
+        View.OpenControlCenterRequested += () => ControlCenterRequested?.Invoke();
         View.UpdateData(_monitor.Latest, _settings, _theme);
         _animationTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
         _animationTimer.Tick += OnAnimationTick;
@@ -108,22 +116,29 @@ public partial class MainWindow : Window
         RegisterConfiguredHotkeys();
     }
 
-    /// <summary>Перерегистрирует глобальные сочетания из настроек. Занятую комбинацию пропускаем без падения.</summary>
+    /// <summary>Перерегистрирует глобальные сочетания, если они изменились. О занятой комбинации сообщаем один раз.</summary>
     private void RegisterConfiguredHotkeys()
     {
         if (_hwnd == IntPtr.Zero) return;
+        string wanted = _settings.HotkeysEnabled
+            ? string.Join("|", _settings.HotkeySettings, _settings.HotkeyClickThrough, _settings.HotkeyToggleCompact) : "off";
+        if (wanted == _registeredHotkeys) return;
+        _registeredHotkeys = wanted;
         Native.UnregisterHotKey(_hwnd, HotkeySettings);
         Native.UnregisterHotKey(_hwnd, HotkeyClickThrough);
         Native.UnregisterHotKey(_hwnd, HotkeyToggleCompact);
         if (!_settings.HotkeysEnabled) return;
+        var taken = new List<string>();
         void Add(int id, string text)
         {
-            if (HotkeyBinding.TryParse(text, out var h))
-                Native.RegisterHotKey(_hwnd, id, h.Modifiers | Native.MOD_NOREPEAT, h.VirtualKey);
+            if (HotkeyBinding.TryParse(text, out var h) && !Native.RegisterHotKey(_hwnd, id, h.Modifiers | Native.MOD_NOREPEAT, h.VirtualKey))
+                taken.Add(h.Text);
         }
         Add(HotkeySettings, _settings.HotkeySettings);
         Add(HotkeyClickThrough, _settings.HotkeyClickThrough);
         Add(HotkeyToggleCompact, _settings.HotkeyToggleCompact);
+        // Окно ещё создаётся — подписчики и значок в трее появятся чуть позже.
+        if (taken.Count > 0) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() => HotkeysUnavailable?.Invoke(string.Join(", ", taken))));
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -146,7 +161,7 @@ public partial class MainWindow : Window
                 else
                 {
                     _settings.HiddenToTongue = false;
-                    _store.Save(_settings);
+                    _save();
                 }
             }
         }));
@@ -237,11 +252,8 @@ public partial class MainWindow : Window
 
     private WinForms.Screen PickInitialScreen()
     {
-        var screens = WinForms.Screen.AllScreens;
-        return screens.FirstOrDefault(s => string.Equals(s.DeviceName, @"\\.\DISPLAY2", StringComparison.OrdinalIgnoreCase))
-               ?? screens.FirstOrDefault(s => !s.Primary)
-               ?? screens.FirstOrDefault()
-               ?? WinForms.Screen.PrimaryScreen!;
+        // Второй монитор может быть выключен или стоять за спиной, поэтому первый раз виджет появляется на основном.
+        return WinForms.Screen.PrimaryScreen ?? WinForms.Screen.AllScreens.First();
     }
 
     private static bool IsVisibleOnSomeScreen(int left, int top, int w, int h)
@@ -251,7 +263,8 @@ public partial class MainWindow : Window
             var b = s.Bounds;
             int iw = Math.Min(left + w, b.Right) - Math.Max(left, b.Left);
             int ih = Math.Min(top + h, b.Bottom) - Math.Max(top, b.Top);
-            if (iw >= 70 && ih >= 40) return true;
+            // Маленькая полоска при уменьшенном масштабе сама ниже 40 пикселей — для неё достаточно половины.
+            if (iw >= Math.Min(70, w / 2) && ih >= Math.Min(40, h / 2)) return true;
         }
         return false;
     }
@@ -279,7 +292,7 @@ public partial class MainWindow : Window
             {
                 _settings.WindowLeft = left;
                 _settings.WindowTop = top;
-                _store.Save(_settings);
+                _save();
             }
         }
         Native.SetWindowPos(_hwnd, IntPtr.Zero, left, top, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
@@ -367,12 +380,13 @@ public partial class MainWindow : Window
             {
                 _settings.WindowWidth = wd;
                 _settings.WindowHeight = hd;
-                _settings.WindowLeft = r.Left;
-                _settings.WindowTop = r.Top;
             }
+            _settings.WindowLeft = r.Left;
+            _settings.WindowTop = r.Top;
             UpdateLayout();
             View.RefreshLayout();
-            _store.Save(_settings);
+            UserMoved?.Invoke();
+            _save();
         }
         GripResizeCompleted?.Invoke();
     }
@@ -385,7 +399,7 @@ public partial class MainWindow : Window
     {
         _settings.TongueLeft = left;
         _settings.TongueTop = top;
-        _store.Save(_settings);
+        _save();
     }
 
     /// <summary>Полностью спрятать виджет; у верхнего края монитора остаётся только маленький язычок.</summary>
@@ -396,7 +410,7 @@ public partial class MainWindow : Window
         _settings.WindowLeft = r.Left;
         _settings.WindowTop = r.Top;
         _settings.HiddenToTongue = true;
-        _store.Save(_settings);
+        _save();
         if (_tongue == null)
         {
             _tongue = new TongueWindow();
@@ -416,7 +430,7 @@ public partial class MainWindow : Window
         bool wasHidden = _settings.HiddenToTongue;
         _tongue?.Hide();
         _settings.HiddenToTongue = false;
-        if (wasHidden) _store.Save(_settings);
+        if (wasHidden) _save();
         if (!IsVisible) Show();
         Opacity = 0;
         if (_hwnd == IntPtr.Zero) return;
@@ -519,7 +533,7 @@ public partial class MainWindow : Window
         Native.SetWindowPos(_hwnd, IntPtr.Zero, left, top, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
         _settings.WindowLeft = left;
         _settings.WindowTop = top;
-        _store.Save(_settings);
+        _save();
     }
 
     private void OnDragCompleted()
@@ -529,12 +543,14 @@ public partial class MainWindow : Window
         {
             _settings.WindowLeft = r.Left;
             _settings.WindowTop = r.Top;
-            _store.Save(_settings);
+            UserMoved?.Invoke();
+            _save();
         }
     }
 
     /// <summary>Применить изменившиеся настройки (тема, показатели, прозрачность, клик-сквозь).</summary>
-    public void RefreshFromSettings()
+    /// <param name="restorePosition">Поставить окно туда, где записано в настройках, а не подгонять от текущего места.</param>
+    public void RefreshFromSettings(bool restorePosition = false)
     {
         RegisterConfiguredHotkeys();
         if (_settings.HiddenToTongue)
@@ -593,7 +609,12 @@ public partial class MainWindow : Window
         ApplyExtendedStyles();
         if (_hwnd == IntPtr.Zero) return;
         UpdateLayout();
-        if (hadRect)
+        if (hadRect && restorePosition)
+        {
+            _repositionPending = false;
+            PositionWindow(forceDefault: false);
+        }
+        else if (hadRect)
         {
             RepositionMode mode = _resizeActive ? RepositionMode.ClampTopLeft
                 : formatChanged ? RepositionMode.CenterScreen

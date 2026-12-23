@@ -15,6 +15,8 @@ public static class AutoStartService
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string AutostartArgument = "--autostart";
+    // Здесь Диспетчер задач и «Параметры → Автозагрузка» хранят выбор пользователя, не трогая саму запись.
+    private const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
 
     // Изолированные копии (диагностика/тесты) не должны менять автозапуск основной копии.
     private static readonly string InstanceSuffix = SanitizeSuffix(Environment.GetEnvironmentVariable("SYSPULSE_INSTANCE_SUFFIX"));
@@ -31,8 +33,6 @@ public static class AutoStartService
         }
     }
 
-    /// <summary>Последняя причина, по которой автозапуск не удалось включить или выключить.</summary>
-    public static string? LastError { get; private set; }
 
     /// <summary>Рабочий способ автозапуска: registry, startup-folder или null.</summary>
     public static string? ActiveMethod
@@ -45,7 +45,37 @@ public static class AutoStartService
         }
     }
 
-    public static bool IsEnabled() => ActiveMethod != null;
+    /// <summary>Windows действительно запустит программу: запись есть и не отключена в Диспетчере задач.</summary>
+    public static bool IsEnabled() => ActiveMethod is string method && !IsMarkedDisabled(method);
+
+    private static (string Key, string Name) ApprovedEntry(string method) => method == "registry"
+        ? (ApprovedKey + "Run", ValueName)
+        : (ApprovedKey + "StartupFolder", ValueName + ".lnk");
+
+    /// <summary>Чётный первый байт отметки StartupApproved — автозапуск разрешён, нечётный — отключён пользователем.</summary>
+    public static bool IsDisabledMark(byte[]? mark) => mark is { Length: > 0 } && (mark[0] & 1) == 1;
+
+    private static bool IsMarkedDisabled(string method)
+    {
+        try
+        {
+            var (path, name) = ApprovedEntry(method);
+            using var key = Registry.CurrentUser.OpenSubKey(path, writable: false);
+            return IsDisabledMark(key?.GetValue(name) as byte[]);
+        }
+        catch { return false; }
+    }
+
+    private static void ClearDisabledMark(string method)
+    {
+        try
+        {
+            var (path, name) = ApprovedEntry(method);
+            using var key = Registry.CurrentUser.OpenSubKey(path, writable: true);
+            if (IsDisabledMark(key?.GetValue(name) as byte[])) key!.DeleteValue(name, false);
+        }
+        catch { }
+    }
 
     private static string SanitizeSuffix(string? suffix)
     {
@@ -72,24 +102,22 @@ public static class AutoStartService
         return string.Equals(actual?.Trim(), expected.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Совместимая обёртка для мест, где не нужен текст ошибки.</summary>
-    public static void SetEnabled(bool enabled) => SetEnabled(enabled, out _);
-
-    public static bool SetEnabled(bool enabled, out string? error)
+    /// <summary>Явный выбор пользователя в SysPulse. Включение снимает и отметку «отключено» из Диспетчера задач.</summary>
+    public static bool SetEnabled(bool enabled, out LocText error)
     {
-        LastError = null;
-        error = null;
-        return enabled ? Enable(out error) : Disable(out error);
+        if (!enabled) return Disable(out error);
+        if (!Enable(out error)) return false;
+        if (ActiveMethod is string method) ClearDisabledMark(method);
+        return true;
     }
 
-    private static bool Enable(out string? error)
+    private static bool Enable(out LocText error)
     {
-        error = null;
+        error = LocText.Empty;
         string? exe = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {
-            error = Loc.T("Не удалось определить путь к SysPulse.exe.");
-            LastError = error;
+            error = "Не удалось определить путь к SysPulse.exe.";
             return false;
         }
 
@@ -135,17 +163,14 @@ public static class AutoStartService
             TryDeleteShortcut();
         }
 
-        error = Loc.T("Не удалось изменить автозапуск:\n")
-              + "Registry: " + (registryError ?? "unknown error") + "\n"
-              + "Startup: " + (shortcutError ?? "unknown error");
-        LastError = error;
+        error = new LocText("Не удалось изменить автозапуск.\nРеестр: {0}\nПапка автозагрузки: {1}", registryError ?? "—", shortcutError ?? "—");
         TryLog("enable failed: " + (registryError ?? "?") + " | " + (shortcutError ?? "?"));
         return false;
     }
 
-    private static bool Disable(out string? error)
+    private static bool Disable(out LocText error)
     {
-        error = null;
+        error = LocText.Empty;
         string? registryError = null;
         string? shortcutError = null;
 
@@ -172,12 +197,9 @@ public static class AutoStartService
         }
         catch (Exception ex) { shortcutError = ex.Message; }
 
-        if (IsEnabled())
+        if (ActiveMethod != null)
         {
-            error = Loc.T("Не удалось изменить автозапуск:\n")
-                  + "Registry: " + (registryError ?? "entry is still present") + "\n"
-                  + "Startup: " + (shortcutError ?? "entry is still present");
-            LastError = error;
+            error = new LocText("Не удалось изменить автозапуск.\nРеестр: {0}\nПапка автозагрузки: {1}", registryError ?? "—", shortcutError ?? "—");
             TryLog("disable failed: " + (registryError ?? "?") + " | " + (shortcutError ?? "?"));
             return false;
         }
@@ -187,29 +209,19 @@ public static class AutoStartService
     /// <summary>
     /// Приводит автозапуск к сохранённому желанию пользователя. Вызывается при старте:
     /// если раньше запись не удалась или ярлык/ключ исчез, автозапуск восстанавливается.
+    /// Отключение в Диспетчере задач — тоже желание пользователя: его не отменяем.
     /// </summary>
     public static bool Reconcile(bool desired)
     {
         TryLog("reconcile desired=" + desired + " method=" + (ActiveMethod ?? "none") + " shortcut=" + StartupShortcutPath);
         if (!desired)
         {
-            if (IsEnabled()) Disable(out _);
+            if (ActiveMethod != null) Disable(out _);
             return IsEnabled();
         }
         string expected = "\"" + (Environment.ProcessPath ?? "") + "\" " + AutostartArgument;
-        bool healthy = IsEnabled() && (ActiveMethod != "registry" || RegistryHasExpected(expected));
+        bool healthy = ActiveMethod is string method && (method != "registry" || RegistryHasExpected(expected));
         if (!healthy) Enable(out _);
-        if (IsEnabled())
-        {
-            // Если пользователь ранее отключал автозапуск в Диспетчере задач, Windows хранит
-            // отметку Disabled в StartupApproved. Явное включение в SysPulse снимает её.
-            try
-            {
-                using var approved = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", writable: true);
-                if (approved?.GetValue(ValueName) is byte[] b && b.Length > 0 && (b[0] == 2 || b[0] == 6)) approved.DeleteValue(ValueName, false);
-            }
-            catch { }
-        }
         return IsEnabled();
     }
 
@@ -235,7 +247,7 @@ public static class AutoStartService
             shortcutType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut,
                 new object[] { Path.GetDirectoryName(exe) ?? "" });
             shortcutType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut,
-                new object[] { "SysPulse — системный монитор" });
+                new object[] { Loc.T("SysPulse — системный монитор") });
             shortcutType.InvokeMember("WindowStyle", BindingFlags.SetProperty, null, shortcut, new object[] { 1 });
             shortcutType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut,
                 new object[] { exe + ",0" });
@@ -257,9 +269,13 @@ public static class AutoStartService
     {
         try
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse");
+            string? custom = Environment.GetEnvironmentVariable("SYSPULSE_DATA_DIR");
+            string dir = string.IsNullOrWhiteSpace(custom)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse")
+                : custom;
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, "autostart.log");
+            if (File.Exists(path) && new FileInfo(path).Length > 64 * 1024) File.Delete(path);
             File.AppendAllText(path, "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] " + message + Environment.NewLine);
         }
         catch { }

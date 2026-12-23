@@ -1,8 +1,14 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace SysPulse.Services;
 
-/// <summary>Загрузка процессора (общая и по логическим потокам) через NtQuerySystemInformation.</summary>
+/// <summary>
+/// Загрузка процессора (общая и по логическим потокам) по циклам простоя, как в Диспетчере задач.
+/// Счётчики времени Windows пополняются по тикам таймера и на части систем теряют большую часть нагрузки,
+/// поэтому NtQuerySystemInformation — запасной способ на случай, когда циклы недоступны.
+/// </summary>
 public sealed class CpuSensor
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -19,6 +25,12 @@ public sealed class CpuSensor
     [DllImport("ntdll.dll")]
     private static extern int NtQuerySystemInformation(int systemInformationClass, IntPtr systemInformation, int systemInformationLength, out int returnLength);
 
+    [DllImport("kernel32.dll")]
+    private static extern bool QueryIdleProcessorCycleTime(ref int bufferLength, [Out] ulong[] idleCycles);
+
+    private readonly double _cyclesPerSecond = ReadNominalFrequency();
+    private ulong[]? _prevIdleCycles;
+    private long _prevTimestamp;
     private readonly int _count = Environment.ProcessorCount;
     private readonly long[] _prevIdle;
     private readonly long[] _prevKernel;
@@ -40,7 +52,42 @@ public sealed class CpuSensor
         _buffer = Marshal.AllocHGlobal(_structSize * _count);
     }
 
-    public bool Sample()
+    public bool Sample() => SampleCycles() || SampleTimes();
+
+    private static double ReadNominalFrequency()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+            return Convert.ToDouble(key?.GetValue("~MHz") ?? 0) * 1e6;
+        }
+        catch { return 0; }
+    }
+
+    private bool SampleCycles()
+    {
+        var idle = new ulong[_count];
+        int length = _count * sizeof(ulong);
+        if (_cyclesPerSecond <= 0 || !QueryIdleProcessorCycleTime(ref length, idle) || length != _count * sizeof(ulong))
+        {
+            _prevIdleCycles = null;
+            return false;
+        }
+        long now = Stopwatch.GetTimestamp();
+        if (_prevIdleCycles is { } prev && now > _prevTimestamp)
+        {
+            double cycles = Stopwatch.GetElapsedTime(_prevTimestamp, now).TotalSeconds * _cyclesPerSecond;
+            for (int i = 0; i < _count; i++)
+                Cores[i] = idle[i] >= prev[i] ? Math.Clamp((1 - (idle[i] - prev[i]) / cycles) * 100, 0, 100) : 0;
+            Total = Cores.Average();
+        }
+        _prevIdleCycles = idle;
+        _prevTimestamp = now;
+        _primed = false;
+        return true;
+    }
+
+    private bool SampleTimes()
     {
         if (_buffer == IntPtr.Zero) return false;
         int status = NtQuerySystemInformation(8, _buffer, _structSize * _count, out _);

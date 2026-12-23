@@ -44,12 +44,23 @@ public sealed class FanControlCapability
 
     public FanPolicy CurrentPolicy { get; init; } = FanPolicy.Unknown;
 
-    /// <summary>Человекочитаемое пояснение (на русском, как и остальные Status в проекте).</summary>
-    public string Message { get; init; } = "";
+    /// <summary>Пояснение для пользователя; переводится в момент показа.</summary>
+    public LocText Message { get; init; }
+}
+
+/// <summary>Команды видеокарте, которым нужны права администратора: реализует <see cref="NvmlSensor"/>, в тестах — подделка.</summary>
+public interface IGpuFanDevice : IDisposable
+{
+    FanCommandResult SetFanManual(int percent);
+    FanCommandResult SetFanAuto();
+    /// <summary>Управляет ли всеми вентиляторами прошивка (только чтение); null — видеокарта не сообщает.</summary>
+    bool? IsFanAuto();
+    FanCommandResult SetPowerLimitWatts(double watts);
+    FanCommandResult ResetPowerLimitDefault();
 }
 
 /// <summary>Результат явной команды управления вентиляторами (<see cref="NvmlSensor.SetFanManual"/>, <see cref="NvmlSensor.SetFanAuto"/>).</summary>
-public sealed record FanCommandResult(bool Ok, string Message, int? AppliedPercent)
+public sealed record FanCommandResult(bool Ok, LocText Message, int? AppliedPercent)
 {
     /// <summary>Код возврата NVML (0 — успех).</summary>
     public int ErrorCode { get; init; }
