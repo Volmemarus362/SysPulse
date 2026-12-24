@@ -264,6 +264,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-release.ps
 - [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) — сторонние компоненты и лицензии.
 - [RELEASE_NOTES.md](RELEASE_NOTES.md) — текст для текущего GitHub Release.
 
+## Contributors
+
+- [Volmemarus362](https://github.com/Volmemarus362) — автор и мейнтейнер.
+- [Vorand3Dart](https://github.com/Vorand3Dart) — обновление 3.0.0.
+
 ## Лицензия
 
 Проект распространяется под лицензией **MIT** — см. [LICENSE](LICENSE).

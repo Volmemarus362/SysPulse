@@ -64,4 +64,9 @@ The packaging script publishes a self-contained `win-x64` build to `publish\`, c
 - Fan control uses NVIDIA NVML or supported LibreHardwareMonitor controls; firmware auto mode resumes on exit, lost control, or critical temperature. Motherboard/CPU control depends on the detected controller and may be unavailable.
 - See [SECURITY.md](SECURITY.md), [PRIVACY.md](PRIVACY.md) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Third-party components include .NET, LibreHardwareMonitor, PresentMon and PawnIO under their respective licenses.
 
+## Contributors
+
+- [Volmemarus362](https://github.com/Volmemarus362) — author and maintainer.
+- [Vorand3Dart](https://github.com/Vorand3Dart) — the 3.0.0 update.
+
 [License: MIT](LICENSE) · [Changelog](CHANGELOG.md) · [Release notes](RELEASE_NOTES.md)

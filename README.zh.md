@@ -63,4 +63,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-release.ps
 - 风扇控制使用 NVIDIA NVML 或 LibreHardwareMonitor 支持的控制器；退出、失去控制或温度过高时恢复固件自动模式。主板/CPU 风扇取决于检测到的控制器，部分硬件可能不支持。
 - 详见 [SECURITY.md](SECURITY.md)、[PRIVACY.md](PRIVACY.md)、[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。第三方组件包括 .NET、LibreHardwareMonitor、PresentMon、PawnIO，遵循各自许可证。
 
+## 贡献者
+
+- [Volmemarus362](https://github.com/Volmemarus362) — 作者与维护者。
+- [Vorand3Dart](https://github.com/Vorand3Dart) — 3.0.0 更新。
+
 [MIT 许可证](LICENSE) · [更新日志](CHANGELOG.md) · [发布说明](RELEASE_NOTES.md)
