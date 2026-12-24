@@ -12,6 +12,6 @@ AppsAndFeaturesEntries:
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/Volmemarus362/SysPulse/releases/download/v3.1.4/SysPulse-Setup-3.1.4.exe
-    InstallerSha256: 804b2acf5835792c3403c3e5f6ff6c783a52b0c1400f84a4b3ecf6d2a3d41025
+    InstallerSha256: 84af41e2f8a26b9747f6a1ee0d4ab0121998e93bf45b8d65db37b4f565176275
 ManifestType: installer
 ManifestVersion: 1.6.0
