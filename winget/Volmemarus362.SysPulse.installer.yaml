@@ -1,17 +1,17 @@
 PackageIdentifier: Volmemarus362.SysPulse
-PackageVersion: 3.1.4
+PackageVersion: 3.1.5
 InstallerType: inno
 Scope: user
 UpgradeBehavior: install
 MinimumOSVersion: 10.0.17763.0
 ProductCode: '{4F8E1D42-7B19-4C0D-9A5E-2E6B8F31C7D4}_is1'
 AppsAndFeaturesEntries:
-  - DisplayName: SysPulse 3.1.4
+  - DisplayName: SysPulse 3.1.5
     Publisher: SysPulse
     ProductCode: '{4F8E1D42-7B19-4C0D-9A5E-2E6B8F31C7D4}_is1'
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/Volmemarus362/SysPulse/releases/download/v3.1.4/SysPulse-Setup-3.1.4.exe
-    InstallerSha256: 84af41e2f8a26b9747f6a1ee0d4ab0121998e93bf45b8d65db37b4f565176275
+    InstallerUrl: https://github.com/Volmemarus362/SysPulse/releases/download/v3.1.5/SysPulse-Setup-3.1.5.exe
+    InstallerSha256: 13cae17a83c9f19e59cbec8a9209e84335bb28488c0f06fcd8a15e0bc6702fdc
 ManifestType: installer
 ManifestVersion: 1.6.0

@@ -1,7 +1,7 @@
 ; Inno Setup 6 — установщик SysPulse для Windows 10/11 x64.
-; Сборка: ISCC.exe /DMyAppVersion=3.1.4 installer\SysPulse.iss (публикация должна уже лежать в publish\)
+; Сборка: ISCC.exe /DMyAppVersion=3.1.5 installer\SysPulse.iss (публикация должна уже лежать в publish\)
 #ifndef MyAppVersion
-#define MyAppVersion "3.1.4"
+#define MyAppVersion "3.1.5"
 #endif
 #define MyAppName "SysPulse"
 #define MyAppExeName "SysPulse.exe"

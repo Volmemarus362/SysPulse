@@ -30,6 +30,7 @@ public sealed class FanCurveEditor : FrameworkElement
     private string _liveSourceLabel = "GPU";
     private int _dragIndex = -1;
     private int _hoverIndex = -1;
+    private bool _editable = true;
 
     public event Action<List<FanCurvePointDto>>? CurveChanged;
 
@@ -41,6 +42,22 @@ public sealed class FanCurveEditor : FrameworkElement
     }
 
     public IReadOnlyList<FanCurvePointDto> Points => _points;
+    public bool IsEditable => _editable;
+
+    /// <summary>Редактировать можно только свою кривую. Пресет и «Авто» показываются как предпросмотр.</summary>
+    public void SetEditable(bool editable)
+    {
+        if (_editable == editable) return;
+        _editable = editable;
+        _hoverIndex = -1;
+        if (!editable)
+        {
+            _dragIndex = -1;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+        }
+        Cursor = editable ? Cursors.Hand : Cursors.Arrow;
+        InvalidateVisual();
+    }
 
     public void SetPoints(IEnumerable<FanCurvePointDto> points)
     {
@@ -92,6 +109,7 @@ public sealed class FanCurveEditor : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
+        if (!_editable) return;
         var pos = e.GetPosition(this);
         if (e.ClickCount == 2)
         {
@@ -121,6 +139,7 @@ public sealed class FanCurveEditor : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (!_editable) return;
         var pos = e.GetPosition(this);
         if (_dragIndex >= 0 && e.LeftButton != MouseButtonState.Pressed)
         {
@@ -178,6 +197,7 @@ public sealed class FanCurveEditor : FrameworkElement
     protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseRightButtonDown(e);
+        if (!_editable) return;
         if (_dragIndex >= 0 || _points.Count <= 2) return;
         int hit = HitTestPoint(e.GetPosition(this));
         if (hit >= 0)
@@ -277,9 +297,12 @@ public sealed class FanCurveEditor : FrameworkElement
         {
             var pt = _points[i];
             var sp = ToScreen(pt.TempC, pt.Percent);
-            bool active = i == _dragIndex || i == _hoverIndex;
+            bool active = _editable && (i == _dragIndex || i == _hoverIndex);
             double rad = active ? 6.5 : 5.0;
-            dc.DrawEllipse(active ? cyan : ink, new Pen(cyan, active ? 2.2 : 1.6), sp, rad, rad);
+            if (_editable)
+                dc.DrawEllipse(active ? cyan : ink, new Pen(cyan, active ? 2.2 : 1.6), sp, rad, rad);
+            else
+                dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(10, 24, 40)), new Pen(cyan, 1.8), sp, rad, rad);
             if (active)
             {
                 string tip = $"{Fmt.N(pt.TempC)}°C · {Fmt.N(pt.Percent)}%";

@@ -227,7 +227,9 @@ internal static class StudioDraw
             bx -= bs + 6;
         }
         toggle = new Rect(bx, top, bs, bs);
-        DrawButton(p, bx, top, bs, k.Accent2, k.Accent, k.Light, StudioGlyph.Up);
+        // Стрелка показывает действие: из обычного окна сворачиваем в полоску (вверх),
+        // из полоски разворачиваем обратно в окно (вниз).
+        DrawButton(p, bx, top, bs, k.Accent2, k.Accent, k.Light, compact ? StudioGlyph.Down : StudioGlyph.Up);
         // Кнопка центра управления доступна и в компактной полоске — это самый быстрый путь к настройкам.
         bx -= bs + (compact ? 4 : 6);
         Rect? center = new Rect(bx, top, bs, bs);
@@ -237,7 +239,8 @@ internal static class StudioDraw
         double x = pad;
         // В обычном режиме название тоже уступает место датчикам на очень узком окне,
         // а в компактной полоске исчезает первым при сужении ниже естественной ширины.
-        var batteries = !cfg.ShowHidBattery ? new List<WirelessBatteryInfo>() : s.WirelessBatteries.Where(b => b.ReportsLevel).Take(3).ToList();
+        var batteries = !cfg.ShowHidBattery ? new List<WirelessBatteryInfo>() : s.WirelessBatteries.Where(b => b.ReportsLevel)
+            .OrderByDescending(b => string.Equals(b.DeviceKind, "mouse", StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
         // В компактной полоске при нескольких HID-устройствах отдаём их иконкам и процентам место бренда.
         bool showBrand = compact ? w >= 620 && batteries.Count <= 1 : w >= 280;
         double brandRight = 0;
@@ -320,7 +323,9 @@ internal static class StudioDraw
             if (batteries.Count > 1)
             {
                 // Несколько устройств — плотная группа «иконка + %» без громоздких отдельных плашек.
-                foreach (var device in batteries.AsEnumerable().Reverse())
+                // Первым рисуем приоритетное устройство (мышь), у правого края: если места мало,
+                // заряд именно мыши остаётся видимым, а остальные добавляются по мере возможности.
+                foreach (var device in batteries)
                 {
                     double gx = badgeRight - 40;
                     if (gx < brandRight + 4) break;

@@ -373,8 +373,7 @@ public sealed class GpuFanSupervisor
     private static FanCurve? TryBuildCurve(IReadOnlyList<FanCurvePointDto>? points)
     {
         if (points == null || points.Count < 2) return null;
-        try { return new FanCurve(points.Select(p => new FanCurvePoint(p.TempC, p.Percent))); }
-        catch (ArgumentException) { return null; }
+        return FanCurves.TryCreate(points.Select(p => new FanCurvePoint(p.TempC, p.Percent)));
     }
 
     /// <summary>Температура выбранного источника. Если такого датчика нет, работаем по GPU и честно это показываем.</summary>
@@ -397,8 +396,10 @@ public sealed class GpuFanSupervisor
             "max" => 100,
             "manual" => _policy.ManualPercent,
             "custom" => _curve?.Evaluate(tempC) ?? FanCurves.Game.Evaluate(tempC),
-            "quiet" => tempC < 45 ? 30 : tempC < 55 ? 38 : tempC < 65 ? 50 : tempC < 75 ? 70 : tempC < 85 ? 88 : 100,
-            _ => tempC < 40 ? 35 : tempC < 50 ? 48 : tempC < 60 ? 62 : tempC < 70 ? 78 : tempC < 80 ? 92 : 100,
+            // «Тихий» и «Игровой» берутся из тех же FanCurves, которые рисует редактор.
+            "quiet" => FanCurves.Quiet.Evaluate(tempC),
+            "game" => FanCurves.Game.Evaluate(tempC),
+            _ => FanCurves.Game.Evaluate(tempC),
         };
         return (int)Math.Round(Math.Clamp(p, 0, 100));
     }

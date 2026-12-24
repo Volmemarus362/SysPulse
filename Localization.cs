@@ -503,6 +503,52 @@ public static class Loc
         Add("Гистерезис кривой, °C", "Curve hysteresis (°C)", "曲线迟滞 (°C)", "Histéresis de la curva (°C)", "Histerese da curva (°C)", "Hysterese der Kurve (°C)", "Hystérésis de la courbe (°C)", "カーブのヒステリシス (°C)", "곡선 히스테리시스(°C)", "Eğri histerezisi (°C)");
         Add("Применить режим", "Apply mode", "应用模式", "Aplicar modo", "Aplicar modo", "Modus anwenden", "Appliquer le mode", "モードを適用", "모드 적용", "Modu uygula");
         Add("Вернуть авто", "Back to auto", "恢复自动", "Volver a Auto", "Voltar ao Auto", "Zurück zu Auto", "Revenir en auto", "自動に戻す", "자동으로 되돌리기", "Otomatiğe dön");
+        Add("Тихий · предпросмотр фактической кривой. Чтобы менять точки, выберите «Своя кривая».",
+            "Quiet · actual curve preview. To edit points, choose “Custom curve”.",
+            "静音 · 实际曲线预览。要编辑控制点，请选择“自定义曲线”。",
+            "Silencioso · vista previa de la curva real. Para editar puntos, elija «Curva propia».",
+            "Silencioso · prévia da curva real. Para editar pontos, escolha «Curva própria».",
+            "Leise · Vorschau der tatsächlichen Kurve. Zum Bearbeiten der Punkte „Eigene Kurve“ wählen.",
+            "Silencieux · aperçu de la courbe réelle. Pour modifier les points, choisissez « Courbe personnalisée ».",
+            "静音 · 実際のカーブのプレビューです。ポイントを編集するには「カスタムカーブ」を選択してください。",
+            "조용히 · 실제 곡선 미리보기입니다. 점을 편집하려면 '사용자 곡선'을 선택하세요.",
+            "Sessiz · gerçek eğri önizlemesi. Noktaları düzenlemek için «Özel eğri» seçin.");
+        Add("Игровой · предпросмотр фактической кривой. Чтобы менять точки, выберите «Своя кривая».",
+            "Game · actual curve preview. To edit points, choose “Custom curve”.",
+            "游戏 · 实际曲线预览。要编辑控制点，请选择“自定义曲线”。",
+            "Juego · vista previa de la curva real. Para editar puntos, elija «Curva propia».",
+            "Jogo · prévia da curva real. Para editar pontos, escolha «Curva própria».",
+            "Spiel · Vorschau der tatsächlichen Kurve. Zum Bearbeiten der Punkte „Eigene Kurve“ wählen.",
+            "Jeu · aperçu de la courbe réelle. Pour modifier les points, choisissez « Courbe personnalisée ».",
+            "ゲーム · 実際のカーブのプレビューです。ポイントを編集するには「カスタムカーブ」を選択してください。",
+            "게임 · 실제 곡선 미리보기입니다. 점을 편집하려면 '사용자 곡선'을 선택하세요.",
+            "Oyun · gerçek eğri önizlemesi. Noktaları düzenlemek için «Özel eğri» seçin.");
+        Add("Максимум · 100% на всей шкале.", "Max · 100% across the whole scale.", "最大 · 全量程 100%。",
+            "Máximo · 100% en toda la escala.", "Máximo · 100% em toda a escala.", "Maximum · 100% über die gesamte Skala.",
+            "Maximum · 100 % sur toute l’échelle.", "最大 · 全範囲で 100% です。", "최대 · 전체 범위에서 100%입니다.", "Maksimum · tüm ölçekte %100.");
+        Add("Вручную · постоянные {0}% на всей шкале.", "Manual · constant {0}% across the whole scale.", "手动 · 全量程恒定 {0}%。",
+            "Manual · {0}% constante en toda la escala.", "Manual · {0}% constante em toda a escala.", "Manuell · konstante {0}% über die gesamte Skala.",
+            "Manuel · {0} % constant sur toute l’échelle.", "手動 · 全範囲で {0}% 一定です。", "수동 · 전체 범위에서 {0}% 고정입니다.", "Elle · tüm ölçekte sabit %{0}.");
+        Add("Своя кривая · можно редактировать: тяните точки мышью, двойной клик добавляет, правая кнопка удаляет.",
+            "Custom curve · editable: drag points with the mouse, double-click to add, right-click to remove.",
+            "自定义曲线 · 可编辑：拖动控制点，双击添加，右键删除。",
+            "Curva propia · editable: arrastre los puntos, doble clic para añadir, clic derecho para eliminar.",
+            "Curva própria · editável: arraste os pontos, clique duplo adiciona, botão direito remove.",
+            "Eigene Kurve · bearbeitbar: Punkte ziehen, Doppelklick fügt hinzu, Rechtsklick entfernt.",
+            "Courbe personnalisée · modifiable : faites glisser les points, double-clic pour ajouter, clic droit pour supprimer.",
+            "カスタムカーブ · 編集可能：ポイントをドラッグ、ダブルクリックで追加、右クリックで削除。",
+            "사용자 곡선 · 편집 가능: 점을 드래그하고, 두 번 클릭하여 추가하고, 오른쪽 클릭하여 삭제하세요.",
+            "Özel eğri · düzenlenebilir: noktaları sürükleyin, çift tıklama ekler, sağ tıklama siler.");
+        Add("Авто · управляет прошивка. Показан исходный шаблон; кнопка «Вернуть авто» сбрасывает кривую в исходное положение.",
+            "Auto · firmware controls the fan. The original template is shown; “Back to auto” resets the curve to its original shape.",
+            "自动 · 由显卡固件控制。此处显示原始模板；“恢复自动”会将曲线重置为初始状态。",
+            "Automático · controla el firmware. Se muestra la plantilla original; «Volver a Auto» restablece la curva a su forma inicial.",
+            "Automático · o firmware controla. O modelo original é exibido; «Voltar ao Auto» redefine a curva à forma inicial.",
+            "Auto · die Firmware steuert. Die ursprüngliche Vorlage wird angezeigt; „Zurück zu Auto“ setzt die Kurve auf ihre Ausgangsform zurück.",
+            "Auto · le micrologiciel pilote. Le modèle d’origine est affiché ; « Revenir en auto » rétablit la courbe initiale.",
+            "自動 · ファームウェアが制御します。元のテンプレートを表示しています。「自動に戻す」でカーブを初期状態に戻します。",
+            "자동 · 펌웨어가 제어합니다. 원래 템플릿이 표시됩니다. '자동으로 되돌리기'를 누르면 곡선이 초기 상태로 재설정됩니다.",
+            "Otomatik · donanım yazılımı kontrol eder. Özgün şablon gösterilir; «Otomatiğe dön» eğriyi başlangıç biçimine sıfırlar.");
         Add("Кривые повышают обороты ступенями с гистерезисом. Режимы «Вручную» и «Максимум» действуют, пока вы не выберете другой. При выходе из SysPulse, потере связи с видеокартой, перегреве или ошибке команды управление сразу возвращается прошивке.", "Curves raise the fan speed in steps with hysteresis. “Manual” and “Maximum” stay in effect until you choose another mode. If you exit SysPulse, the graphics card connection is lost, the card overheats or a command fails, control returns to the firmware immediately.", "曲线会以带迟滞的阶梯方式提高转速。“手动”和“最大”模式在您选择其他模式之前一直有效。退出 SysPulse、与显卡断开连接、过热或命令出错时，控制权会立即交还给固件。", "Las curvas suben la velocidad por escalones, con histéresis. Los modos «Manual» y «Máximo» se mantienen hasta que elijas otro. Al salir de SysPulse o si se pierde la conexión con la tarjeta gráfica, esta se sobrecalienta o falla un comando, el control vuelve de inmediato al firmware.", "As curvas aumentam a rotação em degraus, com histerese. Os modos “Manual” e “Máximo” valem até você escolher outro. Ao sair do SysPulse ou em caso de perda de conexão com a placa de vídeo, superaquecimento ou erro de comando, o controle volta imediatamente ao firmware.", "Kurven erhöhen die Drehzahl stufenweise mit Hysterese. Die Modi „Manuell“ und „Maximum“ gelten, bis Sie einen anderen wählen. Beim Beenden von SysPulse, bei Verbindungsverlust zur Grafikkarte, Überhitzung oder einem Befehlsfehler geht die Steuerung sofort an die Firmware zurück.", "Les courbes augmentent la vitesse par paliers, avec hystérésis. Les modes « Manuel » et « Maximum » restent actifs jusqu’à ce que vous en choisissiez un autre. À la fermeture de SysPulse ou en cas de perte de connexion avec la carte graphique, de surchauffe ou d’échec d’une commande, le contrôle revient immédiatement au firmware.", "カーブはヒステリシス付きで段階的に回転数を上げます。「手動」と「最大」は、別のモードを選ぶまで有効です。SysPulseの終了時や、グラフィックボードとの接続切断、過熱、コマンドエラーの発生時には、制御がただちにファームウェアに戻ります。", "곡선은 히스테리시스를 적용해 팬 속도를 단계적으로 높입니다. ‘수동’과 ‘최대’ 모드는 다른 모드를 선택할 때까지 유지됩니다. SysPulse를 종료하거나, 그래픽카드 연결이 끊기거나, 과열 또는 명령 오류가 발생하면 제어권이 즉시 펌웨어로 돌아갑니다.", "Eğriler, fan hızını histerezisle kademeli olarak artırır. “Manuel” ve “Maksimum” modları, siz başka bir mod seçene kadar geçerli kalır. SysPulse kapatıldığında, ekran kartıyla bağlantı koptuğunda, aşırı ısınmada veya komut hatasında kontrol hemen donanım yazılımına döner.");
         Add("ЛИМИТ МОЩНОСТИ GPU (NVIDIA)", "GPU POWER LIMIT (NVIDIA)", "GPU 功耗限制 (NVIDIA)", "LÍMITE DE POTENCIA DE LA GPU (NVIDIA)", "LIMITE DE ENERGIA DA GPU (NVIDIA)", "GPU-POWER-LIMIT (NVIDIA)", "LIMITE DE PUISSANCE DU GPU (NVIDIA)", "GPU電力制限 (NVIDIA)", "GPU 전력 제한(NVIDIA)", "GPU GÜÇ SINIRI (NVIDIA)");
         Add("65% · тихо", "65% · quiet", "65% · 静音", "65% · silencioso", "65% · silencioso", "65 % · leise", "65 % · silencieux", "65% · 静音", "65% · 저소음", "65% · sessiz");

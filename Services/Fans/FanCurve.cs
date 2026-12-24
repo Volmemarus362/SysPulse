@@ -90,6 +90,53 @@ public static class FanCurves
         new FanCurvePoint(100, 100),
     });
 
+    /// <summary>Исходный шаблон редактора. Используется как нейтральный предпросмотр для «Авто».</summary>
+    public static FanCurve InitialTemplate { get; } = new(new[]
+    {
+        new FanCurvePoint(35, 25),
+        new FanCurvePoint(50, 42),
+        new FanCurvePoint(65, 64),
+        new FanCurvePoint(75, 84),
+        new FanCurvePoint(83, 100),
+    });
+
+    /// <summary>Постоянная кривая для ручного процента.</summary>
+    public static FanCurve Manual(int percent)
+    {
+        double p = Math.Clamp(percent, 0, 100);
+        return new FanCurve(new[] { new FanCurvePoint(0, p), new FanCurvePoint(100, p) });
+    }
+
+    /// <summary>Допустимая пользовательская кривая или null, если точки некорректны.</summary>
+    public static FanCurve? TryCreate(IEnumerable<FanCurvePoint>? points)
+    {
+        if (points == null) return null;
+        try
+        {
+            var curve = new FanCurve(points);
+            return curve.Points.Count >= 2 ? curve : null;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Фактическая кривая режима. Тот же выбор использует и регулятор оборотов, и график в интерфейсе,
+    /// поэтому пресет и редактируемая кривая не могут разойтись. Для «Авто» регулятор кривую не применяет.
+    /// </summary>
+    public static FanCurve ForMode(string? mode, IEnumerable<FanCurvePoint>? custom = null, int manualPercent = 50) =>
+        (mode ?? "auto").Trim().ToLowerInvariant() switch
+        {
+            "quiet" => Quiet,
+            "game" => Game,
+            "max" => Max,
+            "manual" => Manual(manualPercent),
+            "custom" => TryCreate(custom) ?? Game,
+            _ => Game,
+        };
+
     public static IReadOnlyDictionary<FanPreset, FanCurve> Default { get; } = new Dictionary<FanPreset, FanCurve>
     {
         [FanPreset.Quiet] = Quiet,

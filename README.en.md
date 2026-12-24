@@ -6,7 +6,14 @@
 
 > **Anti-cheat note:** SysPulse does not inject into games. FPS/frame times come from Windows ETW via Intel PresentMon; hardware access uses LibreHardwareMonitor/PawnIO. This reduces incompatibility risks but does not guarantee anti-cheat approval — every vendor decides which drivers it allows.
 
-## SysPulse 3.1.2
+## SysPulse 3.1.5
+
+- **Fan curves now match the selected mode.** Quiet and Game display and regulate the same curves. Max is a 100% straight line, Manual is a flat line at the slider value and updates while the slider moves. Only Custom is mouse-editable; these presets and Auto show read-only previews so clicks cannot change saved points.
+- **Back to Auto fully resets the curve.** It restores the original five-point template (35 °C → 25%, 50 °C → 42%, 65 °C → 64%, 75 °C → 84%, 83 °C → 100%) and saves the reset, so an old custom curve does not return after restart.
+- **Compact strip keeps HID battery and all three buttons.** Secondary temperatures hide first, then the group scales smoothly. Mouse battery is preferred; keyboard, headset and gamepad rotate when space is available. Clear arrows: up collapses the expanded widget, down expands the strip. The Control Center button works in both modes.
+- **Verified with 559/559 feature tests**, visual rendering across 340–660 × 40–60 DIP, and a manual collapse/expand, Control Center and hide/restore walkthrough.
+
+### SysPulse 3.1.2 highlights
 
 - **Attack Shark X11 / X6 battery level:** read-only background HID listener for the 2.4 GHz receiver (`1D57:FA60`) and USB cable mode (`1D57:FA55`). Parses the mouse's own five-byte battery events, reports discharging / charging / fully charged and keeps the last valid reading while the mouse sleeps. No vendor commands are sent to the device.
 - **Control Center button in the compact strip:** the four-tile button now sits in the compact header as well; FPS, GPU, CPU and HID battery still fit at the minimum 340×40 DIP size.

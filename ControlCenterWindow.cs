@@ -956,7 +956,7 @@ public sealed class ControlCenterWindow : Window
         return new Border { Background = Panel, BorderBrush = Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(18, 15, 18, 15), Margin = new Thickness(0, 0, 0, 10), Child = sp };
     }
     // ───────────────────────── GPU fans & Power Limit ─────────────────────────
-    private TextBlock? _fanCapText, _fanStatusText, _powerLimitStatusText;
+    private TextBlock? _fanCapText, _fanStatusText, _powerLimitStatusText, _curveStateText;
     private LocText _lhmMessage;
     private ComboBox? _fanModeBox, _fanTempSourceBox;
     private Slider? _fanSlider;
@@ -996,6 +996,7 @@ public sealed class ControlCenterWindow : Window
         _edits["fanMode"] = () => _fanModeBox.SelectedValue is string mode && mode != _settings.FanMode ? mode : null;
         modeRow.Children.Add(_fanModeBox);
         sp.Children.Add(modeRow);
+        _fanModeBox.SelectionChanged += (_, _) => RefreshFanCurvePreview();
 
         var srcRow = FormRow("Датчик для кривой");
         _fanTempSourceBox = Combo(300, ("GPU · температура ядра", "gpu"), ("GPU Hotspot · горячая точка", "gpu_hotspot"), ("CPU · пакет процессора", "cpu"), ("Максимум из CPU и GPU", "max_cpu_gpu"));
@@ -1006,6 +1007,8 @@ public sealed class ControlCenterWindow : Window
 
         // Интерактивный визуальный редактор кривой
         sp.Children.Add(new TextBlock { Text = Loc.T("ВИЗУАЛЬНАЯ КРИВАЯ (перетаскивайте точки мышью · двойной клик — добавить · правая кнопка — удалить)"), FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 6) });
+        _curveStateText = new TextBlock { Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
+        sp.Children.Add(_curveStateText);
         _curveEditor = new FanCurveEditor();
         _curveEditor.SetPoints(_settings.CustomFanCurve);
         _curveEditor.CurveChanged += pts =>
@@ -1018,13 +1021,18 @@ public sealed class ControlCenterWindow : Window
         var sliderRow = FormRow("Обороты вручную");
         _fanSlider = new Slider { Width = 280, Minimum = 30, Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center };
         _fanSliderText = new TextBlock { Foreground = Ink, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Width = 46 };
-        _fanSlider.ValueChanged += (_, _) => _fanSliderText.Text = $"{Math.Round(_fanSlider.Value)}%";
+        _fanSlider.ValueChanged += (_, _) =>
+        {
+            _fanSliderText.Text = $"{Math.Round(_fanSlider.Value)}%";
+            if (_fanModeBox?.SelectedValue as string == "manual") RefreshFanCurvePreview();
+        };
         _fanSlider.Value = Kept("fanManual", (double)_settings.FanManualPercent);
         _fanSliderText.Text = $"{Math.Round(_fanSlider.Value)}%";
         _edits["fanManual"] = () => Math.Round(_fanSlider.Value) != _settings.FanManualPercent ? _fanSlider.Value : null;
         sliderRow.Children.Add(_fanSlider);
         sliderRow.Children.Add(_fanSliderText);
         sp.Children.Add(sliderRow);
+        RefreshFanCurvePreview();
         var maxRow = FormRow("Аварийный порог температуры, °C");
         _fanMaxTempBox = EditBox("fanMaxTemp", Invariant(_settings.FanMaxTempC));
         maxRow.Children.Add(_fanMaxTempBox);
@@ -1084,6 +1092,7 @@ public sealed class ControlCenterWindow : Window
     {
         if (_fanModeBox == null || _fanSlider == null || _fanTempSourceBox == null) return;
         _settings.FanMode = _fanModeBox.SelectedValue as string ?? "auto";
+        if (_settings.FanMode == "auto") _settings.CustomFanCurve = AppSettings.DefaultCustomFanCurve();
         _settings.FanTempSource = _fanTempSourceBox.SelectedValue as string ?? "gpu";
         _settings.FanManualPercent = (int)Math.Round(_fanSlider.Value);
         // Ввод не из допустимого диапазона исправляет Normalize, а поля затем показывают то, что действует на деле.
@@ -1092,15 +1101,68 @@ public sealed class ControlCenterWindow : Window
         SaveApply();
         Commit(_fanMaxTempBox, Invariant(_settings.FanMaxTempC));
         Commit(_fanHysteresisBox, Invariant(_settings.FanHysteresisC));
+        RefreshFanCurvePreview();
         ApplyFanPolicy();
     }
 
     private void ReturnFanAuto()
     {
         _settings.FanMode = "auto";
+        _settings.CustomFanCurve = AppSettings.DefaultCustomFanCurve();
         SaveApply();
         if (_fanModeBox != null) _fanModeBox.SelectedValue = "auto";
+        RefreshFanCurvePreview();
         ApplyFanPolicy();
+    }
+
+    /// <summary>
+    /// Показывает фактическую кривую выбранного режима. Редактируется только «Своя кривая»;
+    /// для пресетов, ручного процента и «Авто» это предпросмотр, поэтому клики не меняют сохранённые точки.
+    /// </summary>
+    private void RefreshFanCurvePreview()
+    {
+        if (_curveEditor == null) return;
+        string mode = _fanModeBox?.SelectedValue as string ?? _settings.FanMode;
+        var custom = _settings.CustomFanCurve.Select(p => new FanCurvePoint(p.TempC, p.Percent));
+        int manual = (int)Math.Round(_fanSlider?.Value ?? _settings.FanManualPercent);
+        FanCurve curve;
+        bool editable = mode == "custom";
+        switch (mode)
+        {
+            case "quiet":
+                curve = FanCurves.Quiet;
+                SetCurveState(Loc.T("Тихий · предпросмотр фактической кривой. Чтобы менять точки, выберите «Своя кривая»."), false);
+                break;
+            case "game":
+                curve = FanCurves.Game;
+                SetCurveState(Loc.T("Игровой · предпросмотр фактической кривой. Чтобы менять точки, выберите «Своя кривая»."), false);
+                break;
+            case "max":
+                curve = FanCurves.Max;
+                SetCurveState(Loc.T("Максимум · 100% на всей шкале."), false);
+                break;
+            case "manual":
+                curve = FanCurves.Manual(manual);
+                SetCurveState(Loc.Format("Вручную · постоянные {0}% на всей шкале.", manual), false);
+                break;
+            case "custom":
+                curve = FanCurves.ForMode("custom", custom);
+                SetCurveState(Loc.T("Своя кривая · можно редактировать: тяните точки мышью, двойной клик добавляет, правая кнопка удаляет."), true);
+                break;
+            default:
+                curve = FanCurves.InitialTemplate;
+                SetCurveState(Loc.T("Авто · управляет прошивка. Показан исходный шаблон; кнопка «Вернуть авто» сбрасывает кривую в исходное положение."), false);
+                break;
+        }
+        _curveEditor.SetPoints(curve.Points.Select(p => new FanCurvePointDto { TempC = p.TempC, Percent = p.Percent }));
+        _curveEditor.SetEditable(editable);
+    }
+
+    private void SetCurveState(string text, bool editable)
+    {
+        if (_curveStateText == null) return;
+        _curveStateText.Text = text;
+        _curveStateText.Foreground = editable ? Cyan : Muted;
     }
 
     /// <summary>Режим выбран вручную, поэтому после игры профиль его уже не возвращает.</summary>
@@ -1171,7 +1233,9 @@ public sealed class ControlCenterWindow : Window
                 "max_cpu_gpu" => (gpu is double g && s.CpuTempC is double c ? Math.Max(g, c) : gpu ?? s.CpuTempC, "Max"),
                 _ => (gpu, "GPU"),
             };
-            _curveEditor.SetLiveTemperature(temp, source);
+            // У прошивки своя кривая, её значения драйвер не отдаёт: для «Авто» шаблон не выдаём за реальную цель.
+            string previewMode = _fanModeBox?.SelectedValue as string ?? _settings.FanMode;
+            _curveEditor.SetLiveTemperature(previewMode == "auto" ? null : temp, source);
         }
         RefreshPowerLimit();
         RefreshHardwareFans();

@@ -34,7 +34,7 @@ internal static class StudioCompact
         public double Tile, ValueFont, TempFont, LabelFont, Gap, IconGap, TempGap, Start, Total;
         public double FpsW, GpuW, CpuW, HidW;
         public List<(WirelessBatteryInfo Device, double Width)> Devices = new();
-        public bool ShowClock, Brand;
+        public bool ShowClock, Brand, SecondaryTemps;
         public double ClockX, ClockW, ContentRight;
     }
 
@@ -73,7 +73,7 @@ internal static class StudioCompact
     private static double TextW(Painter p, string text, double size, FontWeight w, string fam) => p.MakeText(text, size, Painter.Br(Colors.White), w, fam).Width;
 
     private static Layout MeasureLayout(Painter p, StudioLook k, double h, StudioHeader hd, SensorSnapshot s, Metrics m,
-        IReadOnlyList<WirelessBatteryInfo> batteries, int shown, int first, double scale, bool clockEnabled)
+        IReadOnlyList<WirelessBatteryInfo> batteries, int shown, int first, double scale, bool clockEnabled, bool secondaryTemps)
     {
         double tile = Math.Clamp(h * 0.485, 20.5, 28.5) * scale;
         double valFont = Math.Clamp(h * 0.30, 12.8, 17.2) * scale;
@@ -90,8 +90,8 @@ internal static class StudioCompact
             return tile + iconGap + Math.Max(Math.Max(mainW + secW, labelW), 1);
         }
         double fpsW = m.Fps ? W(FpsMain(s), "FPS", null) : 0;
-        string? gTemp = m.GpuLoad && m.GpuTemp ? GpuTempText(s) : null;
-        string? ctemp = m.CpuLoad && m.CpuTemp ? CpuTempText(s) : null;
+        string? gTemp = secondaryTemps && m.GpuLoad && m.GpuTemp ? GpuTempText(s) : null;
+        string? ctemp = secondaryTemps && m.CpuLoad && m.CpuTemp ? CpuTempText(s) : null;
         double gpuW = m.Gpu ? W(GpuMain(s, m), "GPU", gTemp) : 0;
         double cpuW = m.Cpu ? W(CpuMain(s, m), "CPU", ctemp) : 0;
         var devices = new List<(WirelessBatteryInfo Device, double Width)>();
@@ -102,7 +102,12 @@ internal static class StudioCompact
         {
             for (int i = 0; i < shown; i++)
             {
-                var device = batteries[(first + i) % batteries.Count];
+                // Мышь — основной индикатор и показывается всегда первой. Остальные устройства
+                // занимают свободные места и при нехватке ширины плавно сменяют друг друга.
+                int index = shown >= batteries.Count ? i
+                    : i == 0 ? 0
+                    : 1 + (first + i - 1) % (batteries.Count - 1);
+                var device = batteries[index];
                 double dw = W((device.Percent ?? 0) + "%", DeviceLabel(device), null);
                 devices.Add((device, dw));
                 hidW += dw;
@@ -125,7 +130,7 @@ internal static class StudioCompact
         {
             Tile = tile, ValueFont = valFont, TempFont = tempFont, LabelFont = labelFont, Gap = gap, IconGap = iconGap, TempGap = tempGap,
             FpsW = fpsW, GpuW = gpuW, CpuW = cpuW, HidW = hidW, Devices = devices, Total = total, Start = start, Brand = brand,
-            ShowClock = showClock, ClockW = clockW, ClockX = rightLimit - clockW, ContentRight = rightLimit,
+            ShowClock = showClock, ClockW = clockW, ClockX = rightLimit - clockW, ContentRight = rightLimit, SecondaryTemps = secondaryTemps,
         };
     }
 
@@ -142,51 +147,34 @@ internal static class StudioCompact
         if (!m.Any) return;
         Layout? lay = null;
         var batteries = cfg.ShowHidBattery
-            ? s.WirelessBatteries.Where(b => b.ReportsLevel).Take(3).ToList()
+            ? s.WirelessBatteries.Where(b => b.ReportsLevel)
+                .OrderByDescending(b => string.Equals(b.DeviceKind, "mouse", StringComparison.OrdinalIgnoreCase))
+                .Take(3).ToList()
             : new List<WirelessBatteryInfo>();
         Layout? fallback = null;
-        foreach (double scale in new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70 })
+        int rotatingFirst = batteries.Count > 1 ? (int)((Environment.TickCount64 / 4000) % (batteries.Count - 1)) : 0;
+        int maxShown = Math.Max(1, batteries.Count);
+        // Приоритеты компактной полоски: кнопки, заряд HID, затем показатели.
+        // Ни HID, ни кнопки не отключаем. Сначала при нехватке места отказываемся только от
+        // дополнительных температур справа от загрузки, затем плавно уменьшаем всю группу.
+        // При нескольких HID-устройствах показываем сколько помещается (минимум одно) и меняем по очереди.
+        var tiers = new (bool Temps, double[] Scales)[]
         {
-            int maxShown = Math.Max(1, batteries.Count);
-            // Если все устройства не помещаются, показываем столько, сколько влезает,
-            // и медленно меняем их местами. У каждого — своя иконка (мышь/клавиатура/наушники) и свой процент.
-            int rotatingFirst = batteries.Count > 1 ? (int)((Environment.TickCount64 / 4000) % batteries.Count) : 0;
+            (true, new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70 }),
+            (false, new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70, 0.67, 0.64, 0.61, 0.58, 0.55, 0.52, 0.49, 0.46 }),
+        };
+        foreach (var (secondaryTemps, scales) in tiers)
+        foreach (double scale in scales)
+        {
             for (int shown = maxShown; shown >= 1; shown--)
             {
                 int first = shown >= batteries.Count ? 0 : rotatingFirst;
-                var cand = MeasureLayout(p, k, h, hd, s, m, batteries, shown, first, scale, cfg.ShowClock);
+                var cand = MeasureLayout(p, k, h, hd, s, m, batteries, shown, first, scale, cfg.ShowClock, secondaryTemps);
                 double area = cand.ContentRight - (cand.Brand ? hd.BrandRight + 15 : hd.Pad) - (cand.ShowClock ? cand.ClockW + 9 : 0);
                 if (cand.Total <= area + 0.5) { lay = cand; break; }
                 fallback = cand;
             }
             if (lay != null) break;
-        }
-        // В очень узкой полоске HID-слот уступает первым: заряд не должен заезжать
-        // на кнопку «Центр управления». На 340 DIP FPS/ГП/ЦП при этом остаются.
-        if (lay == null && m.Hid)
-        {
-            m.Hid = false;
-            fallback = null;
-            foreach (double scale in new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70 })
-            {
-                var cand = MeasureLayout(p, k, h, hd, s, m, batteries, 1, 0, scale, cfg.ShowClock);
-                double area = cand.ContentRight - (cand.Brand ? hd.BrandRight + 15 : hd.Pad) - (cand.ShowClock ? cand.ClockW + 9 : 0);
-                if (cand.Total <= area + 0.5) { lay = cand; break; }
-                fallback = cand;
-            }
-        }
-        // Последний резерв для экстремально узкого окна: оставляем ГП и ЦП.
-        if (lay == null && m.Fps)
-        {
-            m.Fps = false;
-            fallback = null;
-            foreach (double scale in new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70 })
-            {
-                var cand = MeasureLayout(p, k, h, hd, s, m, batteries, 1, 0, scale, cfg.ShowClock);
-                double area = cand.ContentRight - (cand.Brand ? hd.BrandRight + 15 : hd.Pad) - (cand.ShowClock ? cand.ClockW + 9 : 0);
-                if (cand.Total <= area + 0.5) { lay = cand; break; }
-                fallback = cand;
-            }
         }
         lay ??= fallback;
         if (lay == null) return;
@@ -203,7 +191,7 @@ internal static class StudioCompact
         {
             DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, "gpu", k.Horizon ? k.Accent : k.Tone(0));
             string main = GpuMain(s, m);
-            string? sec = m.GpuLoad && m.GpuTemp ? GpuTempText(s) : null;
+            string? sec = lay.SecondaryTemps && m.GpuLoad && m.GpuTemp ? GpuTempText(s) : null;
             Color mainColor = m.GpuLoad ? (s.GpuOk ? k.Text : k.Dim) : (s.GpuTempOk ? Painter.TempColor(s.GpuTemp) : k.Dim);
             Color? secColor = sec != null ? (s.GpuTempOk ? Painter.TempColor(s.GpuTemp) : k.Dim) : null;
             DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, main, sec, "GPU", mainColor, k.Horizon ? k.Accent : k.Tone(0), secColor, lay.TempFont, lay.TempGap);
@@ -213,7 +201,7 @@ internal static class StudioCompact
         {
             DrawMetric(p, k, x, cy, lay.Tile, lay.IconGap, lay.ValueFont, lay.TempFont, lay.LabelFont, lay.Gap, "cpu", k.Horizon ? k.Accent2 : k.Tone(1));
             string main = CpuMain(s, m);
-            string? sec = m.CpuLoad && m.CpuTemp ? CpuTempText(s) : null;
+            string? sec = lay.SecondaryTemps && m.CpuLoad && m.CpuTemp ? CpuTempText(s) : null;
             Color mainColor = m.CpuLoad ? k.Text : (s.CpuTempC.HasValue ? Painter.TempColor(s.CpuTempC.Value) : k.Dim);
             Color? secColor = sec != null ? (s.CpuTempC.HasValue ? Painter.TempColor(s.CpuTempC.Value) : k.Dim) : null;
             DrawMetricText(p, k, x + lay.Tile + lay.IconGap, cy, lay.ValueFont, lay.LabelFont, main, sec, "CPU", mainColor, k.Horizon ? k.Accent2 : k.Tone(1), secColor, lay.TempFont, lay.TempGap);

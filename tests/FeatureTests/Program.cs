@@ -206,6 +206,17 @@ static void Check(bool condition, string name) => T.Check(condition, name);
     var curve = new FanCurve(new[] { new FanCurvePoint(30, 20), new FanCurvePoint(60, 50), new FanCurvePoint(80, 100) });
     Check(Math.Abs(curve.Evaluate(45) - 35.0) < 0.01, "Custom FanCurve linear interpolation at 45°C = 35%");
     Check(Math.Abs(curve.Evaluate(10) - 20.0) < 0.01 && Math.Abs(curve.Evaluate(95) - 100.0) < 0.01, "Custom FanCurve clamps endpoints");
+    Check(Math.Abs(FanCurves.ForMode("quiet").Evaluate(60) - 40) < 0.01, "Fan mode preview: quiet uses the same curve as the regulator");
+    Check(Math.Abs(FanCurves.ForMode("game").Evaluate(60) - 62.5) < 0.01, "Fan mode preview: game uses the same curve as the regulator");
+    Check(Math.Abs(FanCurves.ForMode("manual", manualPercent: 37).Evaluate(25) - 37) < 0.01
+        && Math.Abs(FanCurves.ForMode("manual", manualPercent: 37).Evaluate(85) - 37) < 0.01, "Fan mode preview: manual is a flat line at the chosen percent");
+    Check(FanCurves.ForMode("max").Evaluate(20) == 100 && FanCurves.ForMode("max").Evaluate(90) == 100, "Fan mode preview: max is 100% across the scale");
+    var edited = new[] { new FanCurvePoint(30, 10), new FanCurvePoint(70, 90) };
+    Check(Math.Abs(FanCurves.ForMode("custom", edited).Evaluate(50) - 50) < 0.01, "Fan mode preview: custom shows the edited points");
+    Check(FanCurves.ForMode("custom", Array.Empty<FanCurvePoint>()).Points.SequenceEqual(FanCurves.Game.Points), "Fan mode preview: invalid custom curve shows the same safe fallback as the regulator");
+    var reset = AppSettings.DefaultCustomFanCurve();
+    Check(Math.Abs(FanCurves.InitialTemplate.Evaluate(35) - reset[0].Percent) < 0.01
+        && Math.Abs(FanCurves.InitialTemplate.Evaluate(83) - reset[^1].Percent) < 0.01, "Fan mode preview: Auto template matches the original editor curve");
 }
 
 // 9. QrCodeGenerator matrix validity & finder pattern check
