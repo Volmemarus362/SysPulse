@@ -40,6 +40,15 @@ public sealed class SettingsService
 
     // Файл, который существует, но не прочитался: перед первой записью поверх него делаем копию.
     private string? _unreadPath;
+    // Каталог, из которого прочитан действующий профиль. Туда и сохраняем в первую очередь:
+    // иначе при нескольких копиях (Roaming и портативный data рядом с exe) чтение брало бы
+    // свежий файл из одного каталога, а запись уходила в другой и профили расходились.
+    private string? _loadedDirectory;
+
+    internal SettingsService(IEnumerable<string> directories)
+    {
+        foreach (string directory in directories) AddCandidate(directory);
+    }
 
     public SettingsService()
     {
@@ -49,13 +58,11 @@ public sealed class SettingsService
         if (!string.IsNullOrWhiteSpace(customDir))
         {
             AddCandidate(Path.GetFullPath(customDir));
+            return;
         }
-        else
-        {
-            AddCandidate(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SysPulse"));
-            AddCandidate(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse"));
-            AddCandidate(Path.Combine(AppContext.BaseDirectory, "data"));
-        }
+        AddCandidate(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SysPulse"));
+        AddCandidate(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse"));
+        AddCandidate(Path.Combine(AppContext.BaseDirectory, "data"));
     }
 
     private void AddCandidate(string? directory)
@@ -77,6 +84,7 @@ public sealed class SettingsService
         LastError = null;
         LoadProblem = LocText.Empty;
         _unreadPath = null;
+        _loadedDirectory = null;
 
         // Сначала пробуем самый свежий файл. Повреждённый или недоступный файл пропускаем
         // и переходим к следующему кандидату, а не сбрасываем настройки сразу.
@@ -99,6 +107,7 @@ public sealed class SettingsService
                 var loaded = Parse(json, out var dropped);
                 loaded.Normalize();
                 LoadedFromPath = candidate.Path;
+                _loadedDirectory = Path.GetDirectoryName(candidate.Path);
                 if (dropped.Count > 0)
                 {
                     string copy = BackUp(candidate.Path);
@@ -186,7 +195,7 @@ public sealed class SettingsService
             return false;
         }
 
-        foreach (var dir in _directories)
+        foreach (var dir in SaveOrder())
         {
             string tmp = Path.Combine(dir, FileName + "." + Environment.ProcessId + ".tmp");
             try
@@ -212,6 +221,14 @@ public sealed class SettingsService
             }
         }
         return false;
+    }
+
+    /// <summary>Каталог, откуда прочитан профиль, пробуем первым; остальные — запасные.</summary>
+    private IEnumerable<string> SaveOrder()
+    {
+        if (_loadedDirectory == null) return _directories;
+        return new[] { _loadedDirectory }
+            .Concat(_directories.Where(d => !string.Equals(d, _loadedDirectory, StringComparison.OrdinalIgnoreCase)));
     }
 
     private static void TryLog(string message)

@@ -51,6 +51,46 @@ internal static class SafetyTests
         T.Check(s.Scale == 1 && s.Language == "de" && s.WebPanelPort == 1024 && s.FanMode == "auto" && s.FanMaxTempC == 95, "settings: out-of-range values are corrected");
         T.Check(!s.WebPanelTheme.Contains('<') && s.WebPanelToken != "1", "settings: unsafe theme and weak PIN are replaced");
         T.Check(s.GameProfiles.Count == 1 && s.GameProfiles[0].FanMode == "", "settings: broken game profiles are dropped");
+
+        // Автозапуск: без файла настроек «выключено» — лишь значение по умолчанию, а не выбор
+        // пользователя. Иначе первый запуск (или запуск из Windows после удаления файла) сам
+        // удалял запись автозапуска.
+        T.Check(App.StartupAutoStart(saved: false, firstRun: true, loadProblem: false, osEnabled: true, install: false),
+            "autostart: first run adopts the Windows entry instead of removing it");
+        T.Check(!App.StartupAutoStart(false, firstRun: true, loadProblem: false, osEnabled: false, install: false)
+            && !App.StartupAutoStart(false, firstRun: false, loadProblem: false, osEnabled: true, install: false)
+            && App.StartupAutoStart(true, firstRun: false, loadProblem: false, osEnabled: false, install: false)
+            && App.StartupAutoStart(false, firstRun: false, loadProblem: true, osEnabled: true, install: false)
+            && App.StartupAutoStart(false, firstRun: false, loadProblem: false, osEnabled: true, install: false, launchedByWindows: true)
+            && App.StartupAutoStart(true, firstRun: false, loadProblem: false, osEnabled: false, install: true),
+            "autostart: an explicit choice, installer request, Windows launch and unreadable file keep their meaning");
+
+        // Два каталога настроек (Roaming и портативный data рядом с exe): читаем самый свежий,
+        // а сохраняем туда же, откуда прочитали, чтобы профили не расходились.
+        string root = Path.Combine(Path.GetTempPath(), "syspulse-settings-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string older = Path.Combine(root, "roaming"), newer = Path.Combine(root, "portable");
+            Directory.CreateDirectory(older);
+            Directory.CreateDirectory(newer);
+            File.WriteAllText(Path.Combine(older, "settings.json"), """{"Language":"de","PollIntervalMs":250}""");
+            File.WriteAllText(Path.Combine(newer, "settings.json"), """{"Language":"ja","PollIntervalMs":2000}""");
+            File.SetLastWriteTimeUtc(Path.Combine(older, "settings.json"), new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(Path.Combine(newer, "settings.json"), new DateTime(2026, 1, 1, 11, 0, 0, DateTimeKind.Utc));
+            var store = new SettingsService(new[] { older, newer });
+            var loaded = store.Load();
+            T.Check(loaded.Language == "ja" && loaded.PollIntervalMs == 2000 && store.LoadedFromPath == Path.Combine(newer, "settings.json"),
+                "settings: the newest readable file wins");
+            loaded.Language = "en";
+            bool saved = store.Save(loaded);
+            string newerText = File.ReadAllText(Path.Combine(newer, "settings.json"));
+            string olderText = File.ReadAllText(Path.Combine(older, "settings.json"));
+            T.Check(saved && store.LastSavePath == Path.Combine(newer, "settings.json") && newerText.Contains("\"en\"") && olderText.Contains("\"de\""),
+                "settings: saving goes back to the profile that was loaded, not to the first candidate");
+            var reloaded = new SettingsService(new[] { older, newer }).Load();
+            T.Check(reloaded.Language == "en", "settings: the saved change is read back");
+        }
+        finally { try { Directory.Delete(root, recursive: true); } catch { } }
     }
 
     private sealed class FakeFan : IGpuFanDevice

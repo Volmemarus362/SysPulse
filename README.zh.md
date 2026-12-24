@@ -6,6 +6,12 @@
 
 > **反作弊提示：** SysPulse 不注入游戏进程。FPS/帧时间来自 Windows ETW 和 Intel PresentMon，硬件访问通过 LibreHardwareMonitor/PawnIO。这样可降低冲突风险，但不能保证所有反作弊系统都兼容；是否允许相关驱动由各游戏厂商决定。
 
+### SysPulse 3.1.7 新功能
+
+- **重启 Windows 后自动启动不再丢失。** 当程序由 Windows 以 `--autostart` 启动，或设置文件尚不存在时，自动启动状态会从系统读取并保存，而不再被当作“已关闭”并删除 `HKCU\...\Run` 项；只有用户明确关闭（已存在的设置文件中 `AutoStart=false` 且手动启动）时才会删除该记录。`settings.json` 损坏或无法读取时不会改动自动启动项。如果 3.1.6 已经删除了你的自动启动项，安装 3.1.7 后在设置中重新勾选一次即可。
+- **设置保存回加载时的配置目录。** `SettingsService.Save` 先写入已加载配置所在的目录（`%APPDATA%\SysPulse`、`%LOCALAPPDATA%\SysPulse`、便携 `data` 或 `SYSPULSE_DATA_DIR`），再尝试其他候选目录，安装版与便携版配置不再分散。
+- **验证：** 632/632 项功能测试通过，新增自动启动逻辑及两个配置目录间加载/保存的检查；在隔离配置中复现自动启动场景；Release 构建、UpdaterTests（版本 3.1.7）和 Inno Setup 安装包。
+
 ### SysPulse 3.1.6 新功能
 
 - **游戏会话只记录游戏。** 会话过滤器检查可执行文件名和路径：AmneziaVPN、Argus、HWiNFO、浏览器、即时通讯软件、启动器、VPN 客户端和系统工具即使从名为 Games 的文件夹启动，也不会再生成记录；旧的噪声报告会从列表中隐藏。

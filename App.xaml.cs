@@ -103,7 +103,10 @@ public partial class App : Application
         ApplyPotatoProfile();
         // Первый запуск — на языке Windows, если он есть среди переводов; иначе по-английски.
         if (firstRun) _settings.Language = Loc.FromSystem();
-        if (e.Args.Any(a => string.Equals(a, EnableAutoStartFlag, StringComparison.OrdinalIgnoreCase)))
+        bool installerAutoStart = e.Args.Any(a => string.Equals(a, EnableAutoStartFlag, StringComparison.OrdinalIgnoreCase));
+        // С этим аргументом программу запускает сам Windows через автозапуск.
+        bool launchedByWindows = e.Args.Any(a => string.Equals(a, AutoStartService.AutostartArgument, StringComparison.OrdinalIgnoreCase));
+        if (installerAutoStart)
         {
             // Выбор соответствующего пункта в установщике. Дальше состояние живёт в settings.json
             // и в штатном переключателе автозапуска, поэтому выключить его можно как обычно.
@@ -112,9 +115,21 @@ public partial class App : Application
         }
         // Не просто читаем реестр: если автозапуск был включён, но запись не сохранилась,
         // восстанавливаем её (реестр или ярлык в папке автозагрузки).
-        // Если файл настроек не прочитался, «выключено» в нём — лишь значение по умолчанию: автозапуск не трогаем.
-        _settings.AutoStart = _settings.AutoStart || _store.LoadProblem.IsEmpty
-            ? AutoStartService.Reconcile(_settings.AutoStart) : AutoStartService.IsEnabled();
+        // Если файла настроек ещё нет (первый запуск или файл удалили), «выключено» — лишь значение
+        // по умолчанию, а не выбор пользователя: берём состояние из системы, иначе запуск из Windows
+        // сам удалял бы запись автозапуска. То же, если Windows только что запустил нас с аргументом
+        // автозапуска. Если файл не прочитался, автозапуск не трогаем.
+        bool savedAutoStart = _settings.AutoStart;
+        bool osAutoStart = AutoStartService.IsEnabled();
+        bool fromSystem = installerAutoStart || launchedByWindows;
+        bool wantAutoStart = StartupAutoStart(savedAutoStart, firstRun, !_store.LoadProblem.IsEmpty,
+            osAutoStart, installerAutoStart, launchedByWindows);
+        _settings.AutoStart = fromSystem || _store.LoadProblem.IsEmpty
+            ? AutoStartService.Reconcile(wantAutoStart) : osAutoStart;
+        // Язык и принятое из системы состояние автозапуска запоминаем уже на первом запуске,
+        // а также если Windows запустил нас, а в файле почему-то стояло «выключено».
+        if (_store.LoadProblem.IsEmpty && (firstRun || (fromSystem && _settings.AutoStart != savedAutoStart)))
+            _store.Save(_settings);
         Loc.SetLanguage(_settings.Language);
         _knownCompact = _settings.Compact;
         _knownClickThrough = _settings.ClickThrough;
@@ -785,6 +800,20 @@ public partial class App : Application
     private static void LogAppErrorOnce(string context, Exception ex)
     {
         if (LoggedOnce.TryAdd(context + "|" + ex.GetType().FullName, 0)) LogAppError(context, ex);
+    }
+
+    /// <summary>
+    /// Нужно ли включить автозапуск при старте. install — установщик просит включить;
+    /// loadProblem — файл настроек не прочитан, состояние системы не меняем;
+    /// launchedByWindows — программа запущена Windows с аргументом автозапуска, значит он включён;
+    /// firstRun — файла ещё нет, и «false» по умолчанию не выбор пользователя, берём состояние ОС.
+    /// </summary>
+    internal static bool StartupAutoStart(bool saved, bool firstRun, bool loadProblem, bool osEnabled, bool install, bool launchedByWindows = false)
+    {
+        if (install) return true;
+        if (loadProblem) return osEnabled;
+        if (launchedByWindows) return true;
+        return firstRun ? osEnabled : saved;
     }
 
     private static string CrashLogPath

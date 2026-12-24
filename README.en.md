@@ -6,6 +6,12 @@
 
 > **Anti-cheat note:** SysPulse does not inject into games. FPS/frame times come from Windows ETW via Intel PresentMon; hardware access uses LibreHardwareMonitor/PawnIO. This reduces incompatibility risks but does not guarantee anti-cheat approval — every vendor decides which drivers it allows.
 
+### SysPulse 3.1.7 highlights
+
+- **Autostart survives a Windows restart again.** When the app is started by Windows with `--autostart`, or when no settings file exists yet, the autostart state is read from the system and saved instead of being treated as "disabled". The Run entry is removed only on an explicit opt-out (an existing settings file with `AutoStart=false` and a manual launch). A corrupt or unreadable `settings.json` leaves the autostart entry untouched. If 3.1.6 already removed your autostart entry, tick the "Autostart at Windows sign-in" checkbox once after installing 3.1.7.
+- **Settings save back to the profile they were loaded from.** `SettingsService.Save` writes to the directory of the loaded profile first (`%APPDATA%\SysPulse`, `%LOCALAPPDATA%\SysPulse`, a portable `data` folder or `SYSPULSE_DATA_DIR`), then falls back to other candidates, so installed and portable copies no longer drift apart.
+- **Verified with 632/632 feature tests**, including the autostart decision logic and loading/saving across two profile directories; autostart scenarios reproduced in an isolated profile; Release build, UpdaterTests (version 3.1.7) and the Inno Setup installer.
+
 ### SysPulse 3.1.6 highlights
 
 - **Game sessions record only games.** The session filter checks the executable name and path: AmneziaVPN, Argus, HWiNFO, browsers, messengers, launchers, VPN clients and system utilities no longer create records even when launched from a folder named Games. Old noisy reports are hidden from the list.

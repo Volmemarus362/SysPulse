@@ -14,7 +14,7 @@ namespace SysPulse.Services;
 public static class AutoStartService
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string AutostartArgument = "--autostart";
+    internal const string AutostartArgument = "--autostart";
     // Здесь Диспетчер задач и «Параметры → Автозагрузка» хранят выбор пользователя, не трогая саму запись.
     private const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
 
