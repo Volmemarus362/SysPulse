@@ -34,19 +34,14 @@ internal static class StudioCompact
         public double Tile, ValueFont, TempFont, LabelFont, Gap, IconGap, TempGap, Start, Total;
         public double FpsW, GpuW, CpuW, HidW;
         public List<(WirelessBatteryInfo Device, double Width)> Devices = new();
-        public bool ShowClock, Brand, SecondaryTemps;
+        public bool ShowClock, Brand, SecondaryTemps, ShowFps, ShowGpu, ShowCpu;
         public double ClockX, ClockW, ContentRight;
     }
 
     private static Metrics Read(AppSettings cfg)
     {
-        if (cfg.PotatoMode) return new Metrics { Fps = cfg.IsEnabled(MetricKind.Fps), GpuLoad = true, GpuTemp = true, CpuLoad = true, CpuTemp = true };
-        return new Metrics
-        {
-            Fps = cfg.IsEnabled(MetricKind.Fps),
-            GpuLoad = cfg.IsEnabled(MetricKind.GpuLoad), GpuTemp = cfg.CompactShowTemps && cfg.IsEnabled(MetricKind.GpuTemp),
-            CpuLoad = cfg.IsEnabled(MetricKind.CpuLoad), CpuTemp = cfg.CompactShowTemps && cfg.IsEnabled(MetricKind.CpuTemp),
-        };
+        // Ядро полоски — FPS, ЦП и ГП с температурами — не зависит от выключенных общих показателей.
+        return new Metrics { Fps = true, GpuLoad = true, GpuTemp = true, CpuLoad = true, CpuTemp = true };
     }
 
     private static string GpuMain(SensorSnapshot s, Metrics m)
@@ -119,10 +114,10 @@ internal static class StudioCompact
         // Справа теперь три кнопки (центр управления, компакт/развернуть, скрыть), поэтому
         // контент может занимать место только до левой из них.
         double rightLimit = (hd.Center?.X ?? hd.Toggle.X) - 8;
-        double clockW = 55, clockGap = 7;
+        // Часы — обязательный элемент при включённой галочке. Они не уступают место метрикам.
+        double clockW = 52, clockGap = 6;
         double areaLeft = brand ? hd.BrandRight + 15 : hd.Pad;
-        double availWithClock = rightLimit - areaLeft - clockW - clockGap;
-        bool showClock = clockEnabled && availWithClock >= total;
+        bool showClock = clockEnabled;
         double areaRight = showClock ? rightLimit - clockW - clockGap : rightLimit;
         double areaW = Math.Max(1, areaRight - areaLeft);
         double start = brand ? areaLeft + 1 : areaLeft + Math.Max(0, (areaW - total) / 2);
@@ -130,7 +125,8 @@ internal static class StudioCompact
         {
             Tile = tile, ValueFont = valFont, TempFont = tempFont, LabelFont = labelFont, Gap = gap, IconGap = iconGap, TempGap = tempGap,
             FpsW = fpsW, GpuW = gpuW, CpuW = cpuW, HidW = hidW, Devices = devices, Total = total, Start = start, Brand = brand,
-            ShowClock = showClock, ClockW = clockW, ClockX = rightLimit - clockW, ContentRight = rightLimit, SecondaryTemps = secondaryTemps,
+            ShowClock = showClock, ClockW = clockW, ClockX = rightLimit - clockW, ContentRight = areaRight, SecondaryTemps = secondaryTemps,
+            ShowFps = m.Fps, ShowGpu = m.Gpu, ShowCpu = m.Cpu,
         };
     }
 
@@ -144,39 +140,33 @@ internal static class StudioCompact
         // Заряд — полноценный слот полоски, наравне с FPS/ГП/ЦП. Если данных ещё нет,
         // показываем «—» и сохраняем место стабильным. Часы и бренд уступают ему первыми.
         m.Hid = cfg.ShowHidBattery;
-        if (!m.Any) return;
+        if (!m.Any && !m.Hid && !cfg.ShowClock) return;
         Layout? lay = null;
+        Metrics chosen = m;
         var batteries = cfg.ShowHidBattery
             ? s.WirelessBatteries.Where(b => b.ReportsLevel)
                 .OrderByDescending(b => string.Equals(b.DeviceKind, "mouse", StringComparison.OrdinalIgnoreCase))
                 .Take(3).ToList()
             : new List<WirelessBatteryInfo>();
-        Layout? fallback = null;
         int rotatingFirst = batteries.Count > 1 ? (int)((Environment.TickCount64 / 4000) % (batteries.Count - 1)) : 0;
         int maxShown = Math.Max(1, batteries.Count);
-        // Приоритеты компактной полоски: кнопки, заряд HID, затем показатели.
-        // Ни HID, ни кнопки не отключаем. Сначала при нехватке места отказываемся только от
-        // дополнительных температур справа от загрузки, затем плавно уменьшаем всю группу.
-        // При нескольких HID-устройствах показываем сколько помещается (минимум одно) и меняем по очереди.
-        var tiers = new (bool Temps, double[] Scales)[]
-        {
-            (true, new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70 }),
-            (false, new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70, 0.67, 0.64, 0.61, 0.58, 0.55, 0.52, 0.49, 0.46 }),
-        };
-        foreach (var (secondaryTemps, scales) in tiers)
-        foreach (double scale in scales)
+        // Приоритеты: кнопки, заряд HID, часы, FPS и ЦП с ГП и температурами — всегда. При нехватке места
+        // сначала уменьшаются шрифты, значки и промежутки, затем сворачиваются лишние HID-устройства.
+        // Ни один основной показатель (FPS, ЦП, ГП, температуры, заряд, часы) не выключается сужением.
+        var attempts = new[] { m };
+        foreach (var candidateMetrics in attempts)
+        foreach (double scale in new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70 })
         {
             for (int shown = maxShown; shown >= 1; shown--)
             {
                 int first = shown >= batteries.Count ? 0 : rotatingFirst;
-                var cand = MeasureLayout(p, k, h, hd, s, m, batteries, shown, first, scale, cfg.ShowClock, secondaryTemps);
-                double area = cand.ContentRight - (cand.Brand ? hd.BrandRight + 15 : hd.Pad) - (cand.ShowClock ? cand.ClockW + 9 : 0);
-                if (cand.Total <= area + 0.5) { lay = cand; break; }
-                fallback = cand;
+                var cand = MeasureLayout(p, k, h, hd, s, candidateMetrics, batteries, shown, first, scale, cfg.ShowClock, secondaryTemps: true);
+                double area = cand.ContentRight - (cand.Brand ? hd.BrandRight + 15 : hd.Pad);
+                if (cand.Total <= area + 0.5) { lay = cand; chosen = candidateMetrics; break; }
             }
             if (lay != null) break;
         }
-        lay ??= fallback;
+        m = chosen;
         if (lay == null) return;
         double cy = h / 2;
         double x = lay.Start;

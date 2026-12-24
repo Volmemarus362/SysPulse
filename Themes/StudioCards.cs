@@ -119,9 +119,7 @@ internal sealed class StudioCardTheme : WidgetTheme
         if (cfg.Compact) return CompactHeight;
         var groups = Build(s, cfg).Groups.OrderBy(g => g.Priority).ThenBy(g => (int)g.Kind).ToList();
         double sum = groups.Sum(g => g.NaturalHeight) + RowGap * Math.Max(0, groups.Count - 1);
-        double total = 50 + sum + 11;
-        if (total < 170) total = 36 + sum + 8;
-        return total;
+        return StudioDraw.ExpandedMeasure(sum, s, cfg);
     }
 
     public override void Render(DrawingContext dc, double width, double height, SensorSnapshot s, AppSettings cfg, double ppd)

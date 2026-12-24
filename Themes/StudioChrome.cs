@@ -96,6 +96,20 @@ internal readonly record struct StudioHeader(Rect Toggle, Rect? Hide, Rect? Cent
 /// <summary>Общая графика нового поколения: фон, шапка, стеклянные поверхности, кнопки.</summary>
 internal static class StudioDraw
 {
+    // В развёрнутом виде часы и заряд HID живут на второй строке шапки.
+    // Высота окна должна учитывать эту строку, иначе карточкам не хватает места
+    // и они раньше времени уходят в плотную сводку.
+    internal static bool HasHeaderTail(SensorSnapshot s, AppSettings cfg) =>
+        cfg.ShowClock || (cfg.ShowHidBattery && s.WirelessBatteries.Any(b => b.ReportsLevel));
+
+    internal static double ExpandedMeasure(double contentSum, SensorSnapshot s, AppSettings cfg)
+    {
+        bool tail = HasHeaderTail(s, cfg);
+        double total = 50 + contentSum + 11 + (tail ? 25 : 0);
+        if (total < 170) total = 36 + contentSum + 8 + (tail ? 24 : 0);
+        return total;
+    }
+
     public static LinearGradientBrush Gradient(Color a, Color b, double angle = 0)
     {
         var g = new LinearGradientBrush(a, b, angle);
@@ -213,7 +227,8 @@ internal static class StudioDraw
     {
         bool small = compact || h < 170 || w < 340;
         double pad = compact ? Math.Clamp(w * 0.04, 9, 18) : Math.Clamp(w * 0.038, 8, 22);
-        double bs = compact ? Math.Clamp(h * 0.54, 23, 31) : (small ? 24 : 30);
+        // В компактной полоске кнопки чуть меньше: место нужно обязательным часам и заряду.
+        double bs = compact ? Math.Clamp(h * 0.50, 21, 28) : (small ? 24 : 30);
         double top = compact ? (h - bs) / 2 : (small ? 5 : 10);
         double bottom = compact ? 0 : (small ? 8 : 11);
         double right = w - pad;
@@ -224,18 +239,20 @@ internal static class StudioDraw
         {
             hide = new Rect(bx, top, bs, bs);
             DrawButton(p, bx, top, bs, k.Accent, k.Accent2, k.Light, StudioGlyph.Hide);
-            bx -= bs + 6;
+            bx -= bs + (compact ? 4 : 6);
         }
         toggle = new Rect(bx, top, bs, bs);
         // Стрелка показывает действие: из обычного окна сворачиваем в полоску (вверх),
         // из полоски разворачиваем обратно в окно (вниз).
         DrawButton(p, bx, top, bs, k.Accent2, k.Accent, k.Light, compact ? StudioGlyph.Down : StudioGlyph.Up);
         // Кнопка центра управления доступна и в компактной полоске — это самый быстрый путь к настройкам.
-        bx -= bs + (compact ? 4 : 6);
+        bx -= bs + (compact ? 3 : 6);
         Rect? center = new Rect(bx, top, bs, bs);
         DrawButton(p, bx, top, bs, k.Accent, k.Accent2, k.Light, StudioGlyph.Center);
 
-        double logo = compact ? Math.Clamp(h * 0.57, 25, 34) : bs;
+        // В развёрнутом виде иконка заметно крупнее кнопок: появившаяся строка часов и заряда
+        // освободила место в шапке, и логотип больше не обязан равняться высоте кнопки.
+        double logo = compact ? Math.Clamp(h * 0.57, 25, 34) : Math.Min(small ? 34 : 46, bs + 2 * top - 2);
         double x = pad;
         // В обычном режиме название тоже уступает место датчикам на очень узком окне,
         // а в компактной полоске исчезает первым при сужении ниже естественной ширины.
@@ -250,11 +267,20 @@ internal static class StudioDraw
         {
             string hint = WidgetTheme.ClickThroughHint(cfg);
             bool subtitle = !compact && !reserveBattery;
+            // В развёрнутом виде центрируем логотип (и подпись) по всей высоте шапки:
+            // она включает строку часов и заряда, поэтому логотип больше не прилипает к верху.
+            bool anyTailPre = !compact && (cfg.ShowClock || (cfg.ShowHidBattery && batteries.Count > 0));
+            double headerHeightPre = compact ? top + bs
+                : anyTailPre ? top + bs + (small ? 4 : 6) + 21 + (small ? 6 : 8)
+                : top + bs + (small ? 7 : 10);
+            double logoY = top + (bs - logo) / 2;
+            double brandShift = compact ? 0 : Math.Max(0, (headerHeightPre - logo) / 2 - logoY);
+            double ly0 = logoY + brandShift;
             var lg = new LinearGradientBrush(k.Accent, k.Accent2, 45);
             lg.Freeze();
-            p.RoundRect(lg, null, 0, x, top + (bs - logo) / 2, logo, logo, logo * 0.30);
+            p.RoundRect(lg, null, 0, x, ly0, logo, logo, logo * 0.30);
             // Белая линия пульса, вписанная в квадрат логотипа.
-            double lx = x, ly = top + (bs - logo) / 2, q = logo / 28.0;
+            double lx = x, ly = ly0, q = logo / 28.0;
             var pts = new[]
             {
                 new Point(lx + 6 * q, ly + 18 * q), new Point(lx + 10.5 * q, ly + 18 * q), new Point(lx + 13 * q, ly + 11.5 * q),
@@ -270,7 +296,7 @@ internal static class StudioDraw
             double titleSize = compact ? 15.4 : (small ? 13.4 : 16.6);
             // Над подписью название приподнято: иначе хвосты «y» и «p» касаются её, особенно у иероглифов.
             bool lift = compact ? hint.Length > 0 : subtitle;
-            double titleY = top + (bs - titleSize * 1.34) / 2 - (!lift ? 0.5 : compact ? 5 : small ? 2 : 3.2);
+            double titleY = top + (bs - titleSize * 1.34) / 2 - (!lift ? 0.5 : compact ? 5 : small ? 2 : 3.2) + brandShift;
             double titleW = p.DrawText(k.Title, tx, titleY, titleSize, Painter.Br(k.Text), FontWeights.Bold, "Segoe UI", bx - 48 - tx);
             if (compact)
             {
@@ -291,69 +317,73 @@ internal static class StudioDraw
                 double reserve = (cfg.ShowClock ? clockW + 9 + 9 : 46) + (batteries.Count == 1 ? 63 : 0);
                 double subMax = Math.Max(20, bx - reserve - tx);
                 double subSize = FitSize(p, sub, subMax, small ? 6.9 : 7.7, 6.2, FontWeights.SemiBold, "Segoe UI");
-                double sw = p.DrawText(sub, tx + 0.5, top + (small ? 19.8 : 22.2), subSize,
+                double sw = p.DrawText(sub, tx + 0.5, top + (small ? 19.8 : 22.2) + brandShift, subSize,
                     Painter.Br(A(k.Muted, 225)), FontWeights.SemiBold, "Segoe UI", subMax);
                 brandRight = tx + Math.Max(titleW, sw);
             }
         }
-        // Правый блок до кнопок управления. Сначала резервируем место под заряд HID,
-        // затем под часы; если оба чипа не помещаются, часы уступают батарее.
-        // Это исключает наложение на название даже на минимальной ширине окна.
         double rightLimit = bx - (compact ? 6 : 9);
-        double batteryWidth = batteries.Count <= 1 ? 56 : batteries.Count * 40 + (batteries.Count - 1) * 2;
-        bool hasBatteries = !compact && batteries.Count > 0;
-        bool batteriesFit = hasBatteries && rightLimit - batteryWidth >= brandRight + (batteries.Count > 1 ? 4 : 5);
-        bool clockAllowed = cfg.ShowClock && !compact && (batteries.Count <= 1 || w >= 700);
-        double clockX = rightLimit - clockW;
-        double clockStart = batteriesFit ? clockX - 7 - batteryWidth : clockX;
-        bool clockShown = clockAllowed && clockStart > brandRight + 8;
-        if (clockShown)
+        // В компактной полоске батарея и часы резервируются отдельными обязательными слотами
+        // в StudioCompact; здесь остаётся только бренд и кнопки.
+        if (compact)
+            return new StudioHeader(toggle, hide, center, top, bs, pad, bottom, top + bs, brandRight);
+
+        // Развёрнутый вид: заряд и часы живут на собственной строке под названием и кнопками.
+        // Они больше не конкурируют за место в первой строке и не пропадают при сужении окна.
+        bool anyTail = cfg.ShowClock || (cfg.ShowHidBattery && batteries.Count > 0);
+        if (!anyTail)
+            return new StudioHeader(toggle, hide, center, top, bs, pad, bottom, top + bs + (small ? 7 : 10), brandRight);
+        double rowTop = top + bs + (small ? 4 : 6);
+        double chipH = 21;
+        double cy = rowTop + chipH / 2;
+        double tailRight = right;
+        if (cfg.ShowClock)
         {
+            double clockX = tailRight - clockW;
             string clock = s.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-            double cy = top + bs / 2;
             p.RoundRect(Gradient(A(k.Accent2, (byte)(k.Light ? 24 : 30)), A(k.Accent, (byte)(k.Light ? 18 : 24)), 25),
-                Painter.Br(A(k.Accent, (byte)(k.Light ? 135 : 125))), 1, clockX, cy - 10.5, clockW, 21, 6.5);
+                Painter.Br(A(k.Accent, (byte)(k.Light ? 135 : 125))), 1, clockX, cy - chipH / 2, clockW, chipH, 6.5);
             p.DrawTextCentered(clock, clockX + clockW / 2, cy - 7.2, 10.2, Painter.Br(k.Text), FontWeights.Bold, "Bahnschrift");
+            tailRight = clockX - 8;
         }
-        if (!compact && batteries.Count > 0)
+        if (cfg.ShowHidBattery && batteries.Count > 0)
         {
-            // У каждого устройства свой значок (мышь / клавиатура / наушники) и свой процент.
-            double hw = 56, hh = 21, cy = top + bs / 2;
-            double badgeRight = clockShown ? clockX - 7 : rightLimit;
             if (batteries.Count > 1)
             {
-                // Несколько устройств — плотная группа «иконка + %» без громоздких отдельных плашек.
-                // Первым рисуем приоритетное устройство (мышь), у правого края: если места мало,
-                // заряд именно мыши остаётся видимым, а остальные добавляются по мере возможности.
-                foreach (var device in batteries)
+                // Группа заряда прижата к правому краю; часы (если включены) лежат ещё правее.
+                // Мышь имеет приоритет и рисуется первой у правой границы группы.
+                double groupRight = tailRight;
+                var ordered = batteries.OrderByDescending(b => string.Equals(b.DeviceKind, "mouse", StringComparison.OrdinalIgnoreCase)).ToList();
+                double groupW = ordered.Count * 40 + (ordered.Count - 1) * 4;
+                double gx = Math.Max(pad, groupRight - groupW);
+                foreach (var device in ordered)
                 {
-                    double gx = badgeRight - 40;
-                    if (gx < brandRight + 4) break;
                     var pct = device.Percent ?? 0;
                     Color tone = pct <= 15 ? Color.FromRgb(248, 113, 113) : pct <= 30 ? Color.FromRgb(251, 191, 36) : k.Tone(4);
                     if (k.Light) tone = Painter.Mix(tone, Colors.Black, 0.28);
                     DrawDeviceIcon(p, device.DeviceKind, tone, gx + 6.5, cy);
                     p.DrawText(pct + "%", gx + 16, cy - 5.6, 9.4, Painter.Br(k.Text), FontWeights.Bold, k.Num);
-                    badgeRight = gx - 2;
+                    gx += 44;
                 }
-                return new StudioHeader(toggle, hide, center, top, bs, pad, bottom, top + bs + (compact ? 0 : (small ? 7 : 10)), brandRight);
             }
-            foreach (var device in batteries)
+            else
             {
-                double cx = badgeRight - hw;
-                if (cx < brandRight + 5) break;
-                if (cx < 4) cx = 4;
-                var pct = device.Percent ?? 0;
-                Color bc = pct <= 15 ? Color.FromRgb(248, 113, 113) : pct <= 30 ? Color.FromRgb(251, 191, 36) : k.Tone(4);
-                if (k.Light) bc = Painter.Mix(bc, Colors.Black, 0.28);
-                p.RoundRect(Gradient(A(bc, (byte)(k.Light ? 34 : 42)), A(k.BgTop, (byte)(k.Light ? 18 : 58)), 25),
-                    Painter.Br(A(bc, (byte)(k.Light ? 150 : 165))), 1, cx, cy - hh / 2, hw, hh, 6.5);
-                DrawDeviceIcon(p, device.DeviceKind, bc, cx + 14.5, cy);
-                p.DrawText(pct + "%", cx + 24, cy - 5.4, batteries.Count == 1 ? 9.6 : 9.0, Painter.Br(k.Text), FontWeights.Bold, k.Num);
-                badgeRight = cx - 4;
+                double hw = 56, hh = 21;
+                foreach (var device in batteries)
+                {
+                    double cx = Math.Max(pad, tailRight - hw);
+                    var pct = device.Percent ?? 0;
+                    Color bc = pct <= 15 ? Color.FromRgb(248, 113, 113) : pct <= 30 ? Color.FromRgb(251, 191, 36) : k.Tone(4);
+                    if (k.Light) bc = Painter.Mix(bc, Colors.Black, 0.28);
+                    p.RoundRect(Gradient(A(bc, (byte)(k.Light ? 34 : 42)), A(k.BgTop, (byte)(k.Light ? 18 : 58)), 25),
+                        Painter.Br(A(bc, (byte)(k.Light ? 150 : 165))), 1, cx, cy - hh / 2, hw, hh, 6.5);
+                    DrawDeviceIcon(p, device.DeviceKind, bc, cx + 14.5, cy);
+                    p.DrawText(pct + "%", cx + 24, cy - 5.4, 9.6, Painter.Br(k.Text), FontWeights.Bold, k.Num);
+                }
             }
         }
-        return new StudioHeader(toggle, hide, center, top, bs, pad, bottom, top + bs + (compact ? 0 : (small ? 7 : 10)), brandRight);
+        double contentTop = rowTop + chipH + (small ? 6 : 8);
+        return new StudioHeader(toggle, hide, center, top, bs, pad, bottom, contentTop, brandRight);
     }
 
     internal static void DrawDeviceIcon(Painter p, string kind, Color c, double cx, double cy)

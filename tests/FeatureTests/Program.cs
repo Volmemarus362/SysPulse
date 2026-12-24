@@ -274,6 +274,7 @@ T.Run(SafetyTests.Run);
 T.Run(HidTests.Run);
 T.Run(MonitorTests.Run);
 T.Run(ThemeTests.Run);
+T.Run(SessionFilterTests.Run);
 
 return T.Summary();
 

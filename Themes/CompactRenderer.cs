@@ -20,12 +20,12 @@ public sealed record CompactPalette(
 /// </summary>
 public static class CompactRenderer
 {
-    /// <summary>Минимум без температур; с температурами полоске нужно немного больше места.</summary>
+    /// <summary>Минимум полоски: температурные слоты теперь обязательны, поэтому прежний «узкий» порог не используется.</summary>
     public const double MinWidth = 340;
     public const double MinHeight = 40;
     private const double LogoZone = 176;
 
-    public static double WidthFor(AppSettings cfg) => cfg.CompactShowTemps ? 380 : MinWidth;
+    public static double WidthFor(AppSettings cfg) => 380;
 
     /// <summary>Актуальные координаты кнопок последнего кадра (в логических пикселях темы).</summary>
     public static Rect ToggleRect { get; private set; } = new(WidgetTheme.CompactWidth - 68, 17, 24, 24);
@@ -65,7 +65,8 @@ public static class CompactRenderer
         var mutedBrush = Painter.Br(Painter.WithAlpha(pal.Muted, 215));
 
         // Сначала отдаём место показателям. Брендинг — первое, что исчезает при сужении полоски.
-        bool temps = cfg.CompactShowTemps;
+        // Температуры ЦП и ГП в компактной полоске не отключаются: место под них выделяется всегда.
+        bool temps = true;
         double reserve = hideEnabled ? 74 : 46;
         double usableEnd = w - reserve;
         double fpsW = temps ? 86 : 88;

@@ -1,12 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Color = System.Windows.Media.Color;
-using Brush = System.Windows.Media.Brush;
-using FontFamily = System.Windows.Media.FontFamily;
+using SysPulse.Themes;
 using Rectangle = System.Drawing.Rectangle;
 using DrawingPoint = System.Drawing.Point;
 using DrawingSize = System.Drawing.Size;
@@ -16,15 +13,12 @@ namespace SysPulse.Controls;
 /// <summary>
 /// Лёгкая мини-полоска телеметрии прямо на панели задач Windows (аналог TrafficMonitor без инжекта в Explorer):
 /// автоматически прижимается слева от области системного трея (TrayNotifyWnd), не перехватывает фокус,
-/// показывает GPU / CPU / RAM / NET (или FPS) и открывает Центр управления по клику.
-/// Прячется вместе с автоскрытой панелью задач и под полноэкранными окнами.
+/// показывает выбранные в настройках показатели в одном из стилей (aurora / classic / mono / curve)
+/// и открывает Центр управления по клику. Прячется вместе с автоскрытой панелью задач и под полноэкранными окнами.
 /// </summary>
 public sealed class TaskbarStripWindow : Window
 {
-    private readonly TextBlock _gpuText;
-    private readonly TextBlock _cpuText;
-    private readonly TextBlock _ramText;
-    private readonly TextBlock _extraText;
+    private readonly StripElement _view;
     private readonly DispatcherTimer _dockTimer;
     private IntPtr _hwnd;
     private bool _docking;
@@ -45,7 +39,7 @@ public sealed class TaskbarStripWindow : Window
 
     private const uint GaRoot = 2;
 
-    public TaskbarStripWindow()
+    public TaskbarStripWindow(AppSettings settings)
     {
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -57,31 +51,11 @@ public sealed class TaskbarStripWindow : Window
         Topmost = true;
         ResizeMode = ResizeMode.NoResize;
         SizeToContent = SizeToContent.Width;
-        Height = 32;
+        Height = 30;
         Cursor = System.Windows.Input.Cursors.Hand;
 
-        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        _gpuText = MakeCell("GPU —", Color.FromRgb(45, 212, 191));
-        _cpuText = MakeCell("CPU —", Color.FromRgb(56, 189, 248));
-        _ramText = MakeCell("RAM —", Color.FromRgb(167, 139, 250));
-        _extraText = MakeCell("NET —", Color.FromRgb(52, 211, 153));
-        row.Children.Add(_gpuText);
-        row.Children.Add(Sep());
-        row.Children.Add(_cpuText);
-        row.Children.Add(Sep());
-        row.Children.Add(_ramText);
-        row.Children.Add(Sep());
-        row.Children.Add(_extraText);
-
-        Content = new Border
-        {
-            Background = new SolidColorBrush(Color.FromArgb(228, 11, 22, 39)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(140, 45, 212, 191)),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(9, 2, 9, 2),
-            Child = row,
-        };
+        _view = new StripElement(settings);
+        Content = _view;
 
         MouseLeftButtonUp += (_, _) => Clicked?.Invoke();
         SourceInitialized += OnSourceInitialized;
@@ -113,19 +87,53 @@ public sealed class TaskbarStripWindow : Window
         return IntPtr.Zero;
     }
 
-    public void UpdateSnapshot(SensorSnapshot s)
+    public void UpdateSnapshot(SensorSnapshot s) => _view.SetSnapshot(s);
+
+    /// <summary>Настройки стиля и набора показателей поменялись — перерисовать и заново прижаться к трею.</summary>
+    public void ApplySettings()
     {
-        string gTemp = s.GpuTempOk ? $" {Fmt.N(s.GpuTemp)}°" : "";
-        _gpuText.Text = s.GpuOk ? $"G {Fmt.N(s.GpuLoad)}%{gTemp}" : "G —";
-        string cTemp = s.CpuTempC.HasValue ? $" {Fmt.N(s.CpuTempC.Value)}°" : "";
-        _cpuText.Text = $"C {Fmt.N(s.CpuLoad)}%{cTemp}";
-        _ramText.Text = $"R {Fmt.N(s.RamLoadPercent)}%";
-        if (s.FpsOk)
-            _extraText.Text = $"{Fmt.N(s.Fps)} FPS";
-        else if (s.PingOk && s.PingMs.HasValue)
-            _extraText.Text = $"↓{Fmt.N(s.NetDownMbps, "0.#")} · " + Loc.Format("{0} мс", Fmt.N(s.PingMs.Value));
-        else
-            _extraText.Text = $"↓{Fmt.N(s.NetDownMbps, "0.#")} ↑{Fmt.N(s.NetUpMbps, "0.#")}";
+        _view.InvalidateMeasure();
+        _view.InvalidateVisual();
+        if (_dockTimer.IsEnabled) RepositionOnTaskbar();
+    }
+
+    private sealed class StripElement : FrameworkElement
+    {
+        private readonly AppSettings _settings;
+        private SensorSnapshot _snapshot = new();
+        private double _h = 30;
+
+        public StripElement(AppSettings settings) => _settings = settings;
+
+        public double H
+        {
+            get => _h;
+            set { if (Math.Abs(_h - value) > 0.01) { _h = value; InvalidateMeasure(); InvalidateVisual(); } }
+        }
+
+        public void SetSnapshot(SensorSnapshot s)
+        {
+            _snapshot = s;
+            InvalidateMeasure();
+            InvalidateVisual();
+        }
+
+        private double Ppd => VisualTreeHelper.GetDpi(this).PixelsPerDip;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            double w;
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+                w = TaskbarStripView.Render(new Painter(dc, Ppd), _h, _snapshot, _settings);
+            return new Size(Math.Ceiling(w), _h);
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            double h = ActualHeight > 0.5 ? ActualHeight : _h;
+            TaskbarStripView.Render(new Painter(dc, Ppd), h, _snapshot, _settings);
+        }
     }
 
     /// <summary>
@@ -190,6 +198,7 @@ public sealed class TaskbarStripWindow : Window
             double scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
             double height = bar.Height > bar.Width ? 32 : Math.Clamp(Math.Round(bar.Height / scale - 8), 24, 36);
             if (Math.Abs(Height - height) > 0.5) Height = height;
+            _view.H = height;
             if (IsVisible) UpdateLayout();
             var size = new DrawingSize((int)Math.Ceiling(ActualWidth * scale), (int)Math.Round(height * scale));
             var monitors = System.Windows.Forms.Screen.AllScreens.Select(m => m.Bounds).ToList();
@@ -231,23 +240,4 @@ public sealed class TaskbarStripWindow : Window
         bounds = ok ? Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom) : Rectangle.Empty;
         return ok;
     }
-
-    private static TextBlock MakeCell(string text, Color accent) => new()
-    {
-        Text = text,
-        Foreground = new SolidColorBrush(accent),
-        FontFamily = new FontFamily("Bahnschrift, Segoe UI"),
-        FontSize = 12,
-        FontWeight = FontWeights.SemiBold,
-        VerticalAlignment = VerticalAlignment.Center,
-    };
-
-    private static Border Sep() => new()
-    {
-        Width = 1,
-        Height = 12,
-        Margin = new Thickness(7, 0, 7, 0),
-        Background = new SolidColorBrush(Color.FromArgb(70, 148, 163, 184)),
-        VerticalAlignment = VerticalAlignment.Center,
-    };
 }

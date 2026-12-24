@@ -6,7 +6,19 @@
 
 > **Anti-cheat note:** SysPulse does not inject into games. FPS/frame times come from Windows ETW via Intel PresentMon; hardware access uses LibreHardwareMonitor/PawnIO. This reduces incompatibility risks but does not guarantee anti-cheat approval — every vendor decides which drivers it allows.
 
-## SysPulse 3.1.5
+### SysPulse 3.1.6 highlights
+
+- **Game sessions record only games.** The session filter checks the executable name and path: AmneziaVPN, Argus, HWiNFO, browsers, messengers, launchers, VPN clients and system utilities no longer create records even when launched from a folder named Games. Old noisy reports are hidden from the list.
+- **The widget's compact strip keeps its familiar look and never drops the essentials.** FPS, CPU and GPU load and temperatures, HID battery and the clock stay visible as the window narrows; when space runs out, extra HID devices, icons/labels and scale shrink first, not the core metrics. The minimum compact width for Studio themes is 480 DIP. A missing temperature sensor shows a dash instead of 0°.
+- **Clock and HID battery are in the header of both widget modes.** The expanded widget gets a second header row with the HID battery and clock; the compact strip keeps the clock and battery. Both can be turned off in settings. Header height is included in window sizing.
+- **PID is the last process column.** The order is Process → CPU → RAM → GPU → VRAM → PID; sorting by CPU/RAM/GPU is unchanged.
+- **Four taskbar mini-strip styles:** Aurora (glass gradient with stacked metrics), Classic (colour-coded single line with separators), Mono (strict monochrome) and Curves (CPU/GPU mini-charts beside the numbers).
+- **Metric switches for the taskbar mini-strip:** CPU, GPU, RAM, Network, Ping, FPS — any or all can be turned off. Defaults: CPU, GPU, RAM, Network, FPS. Controls live in the Web / Profiles tab → TASKBAR, NETWORK AND LAUNCH WITHOUT UAC section next to the taskbar mini-strip switch and apply immediately.
+- **Stop tracking a game or program.** In Sessions, the "Stop tracking…" button opens the list of recorded games and ignored apps. Checking a game removes its reports from history and disk, ends its active session and prevents new ones; unchecking resumes tracking. A "Not tracked: …" line appears under the heading.
+- **Larger, vertically centred logo in the expanded header** — up to 46 px at normal scale, since the clock and battery row no longer shares its line. The tracking dialog uses a dark title bar.
+- **Verified with 627/627 feature tests**, including 28 session-filter checks, 12 session-ignore checks, compact-strip renders (12 themes × widths 480–660) that always contain FPS, CPU/GPU load and temperatures, and 240 taskbar mini-strip renders (4 languages × 4 styles × 5 metric sets × 3 heights); Release build, UpdaterTests and a live isolated-profile run.
+
+### SysPulse 3.1.5 highlights
 
 - **Fan curves now match the selected mode.** Quiet and Game display and regulate the same curves. Max is a 100% straight line, Manual is a flat line at the slider value and updates while the slider moves. Only Custom is mouse-editable; these presets and Auto show read-only previews so clicks cannot change saved points.
 - **Back to Auto fully resets the curve.** It restores the original five-point template (35 °C → 25%, 50 °C → 42%, 65 °C → 64%, 75 °C → 84%, 83 °C → 100%) and saves the reset, so an old custom curve does not return after restart.

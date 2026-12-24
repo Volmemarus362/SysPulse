@@ -86,8 +86,10 @@ public sealed class AppSettings
     public string Language { get; set; } = "ru";
     /// <summary>Индексы накопителей, скрытых пользователем (пустой список — показывать все).</summary>
     public List<int> HiddenDisks { get; set; } = new();
-    /// <summary>Показывать температуры ГП и ЦП рядом с загрузкой в компактной полоске.</summary>
-    public bool CompactShowTemps { get; set; } = false;
+    /// <summary>Температуры ГП и ЦП в компактной полоске показываются всегда; поле оставлено для совместимости файла настроек.</summary>
+    public bool CompactShowTemps { get; set; } = true;
+    /// <summary>Игры и программы, отслеживание сессий которых отключено пользователем (имена процессов без .exe).</summary>
+    public List<string> IgnoredSessionApps { get; set; } = new();
     /// <summary>Разрешить полностью прятать виджет в язычок у верхнего края монитора.</summary>
     public bool HideTongueEnabled { get; set; } = true;
 
@@ -164,6 +166,12 @@ public sealed class AppSettings
 
     // Мини-полоска на панели задач Windows
     public bool TaskbarStripEnabled { get; set; } = false;
+    /// <summary>Компактный набор: только загрузка GPU/CPU/RAM и скорости сети или FPS.</summary>
+    public bool TaskbarStripCompact { get; set; } = false;
+    /// <summary>Оформление мини-полоски: aurora | classic | mono | curve.</summary>
+    public string TaskbarStripStyle { get; set; } = "aurora";
+    /// <summary>Показатели мини-полоски на панели задач: cpu, gpu, ram, net, ping, fps.</summary>
+    public List<string> TaskbarStripMetrics { get; set; } = TaskbarStripCatalog.DefaultEnabled();
 
     // Авто-профили под игры (opt-in)
     public bool GameProfilesEnabled { get; set; } = false;
@@ -219,10 +227,20 @@ public sealed class AppSettings
         Scale = double.IsFinite(Scale) ? Math.Clamp(Scale, 0.6, 2.0) : 1.0;
         Language = Loc.Normalize(Language);
         HiddenDisks = (HiddenDisks ?? new List<int>()).Where(i => i >= 0).Distinct().OrderBy(i => i).ToList();
+        CompactShowTemps = true;
+        IgnoredSessionApps = (IgnoredSessionApps ?? new List<string>())
+            .Select(n => (n ?? "").Trim())
+            .Where(n => n.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(200)
+            .ToList();
+        TaskbarStripStyle = (TaskbarStripStyle ?? "").Trim().ToLowerInvariant();
+        if (TaskbarStripStyle is not ("aurora" or "classic" or "mono" or "curve")) TaskbarStripStyle = "aurora";
+        TaskbarStripMetrics = TaskbarStripCatalog.Normalize(TaskbarStripMetrics);
         PollIntervalMs = PollIntervalMs <= 0 ? 1000 : (int)Math.Clamp(Math.Round(PollIntervalMs / 250.0) * 250.0, 250, 2000);
         WindowWidth = ClampSize(WindowWidth, 140, 5000);
         WindowHeight = ClampSize(WindowHeight, 110, 5000);
-        CompactWidth = ClampSize(CompactWidth, 340, 660);
+        CompactWidth = ClampSize(CompactWidth, 400, 660);
         CompactHeight = ClampSize(CompactHeight, 40, 60);
         var valid = new HashSet<string>(Enum.GetNames<MetricKind>());
         MetricOrder = (MetricOrder ?? new List<string>()).Where(valid.Contains).Distinct().ToList();
@@ -512,4 +530,20 @@ public static class Fmt
         : Loc.Format("{0} с", (int)Math.Round(seconds));
     public static double Clamp(double v, double min, double max) => v < min ? min : (v > max ? max : v);
     public static double Clamp01(double v) => Clamp(v, 0, 1);
+}
+
+/// <summary>Допустимые показатели и стили мини-полоски на панели задач Windows.</summary>
+public static class TaskbarStripCatalog
+{
+    public static readonly string[] All = { "cpu", "gpu", "ram", "net", "ping", "fps" };
+    public static readonly string[] Styles = { "aurora", "classic", "mono", "curve" };
+
+    public static List<string> DefaultEnabled() => new() { "cpu", "gpu", "ram", "net", "fps" };
+
+    /// <summary>Оставляет только известные показатели в каноническом порядке; null — набор по умолчанию.</summary>
+    public static List<string> Normalize(IEnumerable<string>? values)
+    {
+        var wanted = (values ?? DefaultEnabled()).Select(v => (v ?? "").Trim().ToLowerInvariant()).ToHashSet();
+        return All.Where(wanted.Contains).ToList();
+    }
 }

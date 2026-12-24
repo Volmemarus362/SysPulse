@@ -317,36 +317,36 @@ internal static class MonitorTests
     private static void SessionSegments()
     {
         var sa = new SessionAnalyzer(idleGap: TimeSpan.FromSeconds(3));
-        var t = Play(sa, "game", T0, 40);
+        var t = Play(sa, "Cyberpunk2077", T0, 40);
         t = Play(sa, "launcher", t, 2);
-        t = Play(sa, "game", t, 40);
+        t = Play(sa, "Cyberpunk2077", t, 40);
         var report = sa.EndSession()!;
-        T.Check(report.AppName == "game" && report.DurationSeconds > 80 && sa.GetReports(t).Count == 1, $"session: a flash of another program does not split the game ({report.DurationSeconds:0} s)");
+        T.Check(report.AppName == "Cyberpunk2077" && report.DurationSeconds > 80 && sa.GetReports(t).Count == 1, $"session: a flash of another program does not split the game ({report.DurationSeconds:0} s)");
 
         sa = new SessionAnalyzer(idleGap: TimeSpan.FromSeconds(3));
-        t = Play(sa, "game", T0, 40);
-        t = Play(sa, "second", t, 40);
+        t = Play(sa, "Cyberpunk2077", T0, 40);
+        t = Play(sa, "cs2", t, 40);
         sa.EndSession();
         var reports = sa.GetReports(t);
-        T.Check(reports.Count == 2 && reports[0].AppName == "second" && reports[1].AppName == "game" && Math.Abs(reports[1].DurationSeconds - 40) < 1 && Math.Abs(reports[0].DurationSeconds - 40) < 1,
+        T.Check(reports.Count == 2 && reports[0].AppName == "cs2" && reports[1].AppName == "Cyberpunk2077" && Math.Abs(reports[1].DurationSeconds - 40) < 1 && Math.Abs(reports[0].DurationSeconds - 40) < 1,
             "session: a real switch closes one game and keeps the whole other");
 
         sa = new SessionAnalyzer(idleGap: TimeSpan.FromSeconds(3));
-        t = Play(sa, "tool", T0, 10);
+        t = Play(sa, "Cyberpunk2077", T0, 10);
         report = sa.EndSession()!;
         T.Check(report != null && sa.GetReports(t).Count == 0, "session: a short one is returned but not stored");
 
         sa = new SessionAnalyzer(idleGap: TimeSpan.FromSeconds(3));
-        t = Play(sa, "game", T0, 20);
+        t = Play(sa, "Cyberpunk2077", T0, 20);
         t = t.AddSeconds(5);
-        sa.AddFrame(5000, t, "game");
-        t = Play(sa, "game", t, 20);
+        sa.AddFrame(5000, t, "Cyberpunk2077");
+        t = Play(sa, "Cyberpunk2077", t, 20);
         report = sa.EndSession()!;
         T.Check(report.DurationSeconds > 44 && report.WorstFrameMs == 5000, $"session: a 5 s freeze stays inside the session ({report.DurationSeconds:0} s, worst {report.WorstFrameMs})");
 
         sa = new SessionAnalyzer(idleGap: TimeSpan.FromSeconds(3));
-        t = Play(sa, "game", T0, 40);
-        Play(sa, "game", T0.AddHours(-1), 35);
+        t = Play(sa, "Cyberpunk2077", T0, 40);
+        Play(sa, "Cyberpunk2077", T0.AddHours(-1), 35);
         sa.EndSession();
         T.Check(sa.GetReports(T0.AddHours(-1)).Count == 2 && sa.GetReports(T0.AddHours(-1)).All(r => r.DurationSeconds is > 30 and < 45), "session: a clock set back closes the session instead of breaking its length");
     }
@@ -354,8 +354,8 @@ internal static class MonitorTests
     private static void SessionContent()
     {
         var sa = new SessionAnalyzer();
-        var t = Play(sa, "game", T0, 40);
-        sa.AddEnvironment(new SessionEnvironmentSample { Timestamp = t, AppName = "game", StutterCountDelta = 2, WorstFrameMs = 700, CpuTempC = 60 });
+        var t = Play(sa, "Cyberpunk2077", T0, 40);
+        sa.AddEnvironment(new SessionEnvironmentSample { Timestamp = t, AppName = "Cyberpunk2077", StutterCountDelta = 2, WorstFrameMs = 700, CpuTempC = 60 });
         sa.AddEnvironment(new SessionEnvironmentSample { Timestamp = t, AppName = "browser", StutterCountDelta = 50, WorstFrameMs = 9000, CpuTempC = 80 });
         var r = sa.EndSession()!;
         T.Check(r.WorstFrameMs == 700, $"session: the worst frame reported by the helper is used, a foreign one is not (got {r.WorstFrameMs})");
@@ -375,9 +375,9 @@ internal static class MonitorTests
         var t = T0;
         for (int i = 0; i < 40; i++)
         {
-            t = Play(sa, "game", t, 1);
+            t = Play(sa, "Cyberpunk2077", t, 1);
             bool hot = i is >= 10 and < 20 or >= 30 and < 35;
-            sa.AddEnvironment(new SessionEnvironmentSample { Timestamp = t, AppName = "game", ThrottleReasons = hot ? "GPU_THERMAL · HW_SLOWDOWN" : null });
+            sa.AddEnvironment(new SessionEnvironmentSample { Timestamp = t, AppName = "Cyberpunk2077", ThrottleReasons = hot ? "GPU_THERMAL · HW_SLOWDOWN" : null });
             // Тот же замер приходит и отдельной отметкой.
             if (hot) sa.RecordThrottle(t, "GPU_THERMAL");
         }
@@ -390,8 +390,8 @@ internal static class MonitorTests
         t = T0;
         for (int i = 0; i < 80; i++)
         {
-            t = Play(sa, "game", t, 0.5);
-            sa.AddEnvironment(new SessionEnvironmentSample { Timestamp = t, AppName = "game", ThrottleReasons = i >= 40 ? "GPU_POWER" : null });
+            t = Play(sa, "Cyberpunk2077", t, 0.5);
+            sa.AddEnvironment(new SessionEnvironmentSample { Timestamp = t, AppName = "Cyberpunk2077", ThrottleReasons = i >= 40 ? "GPU_POWER" : null });
         }
         r = sa.EndSession()!;
         T.Check(Math.Abs(r.ThrottleSeconds - 20) < 0.6, $"throttle: time does not depend on the polling step (got {r.ThrottleSeconds})");
@@ -405,11 +405,11 @@ internal static class MonitorTests
         try
         {
             var sa = new SessionAnalyzer(dataDirectory: dir);
-            Play(sa, "game", T0, 40);
+            Play(sa, "Cyberpunk2077", T0, 40);
             sa.EndSession();
             string good = File.ReadAllText(file);
             var loaded = new SessionAnalyzer(dataDirectory: dir).GetReports(T0);
-            T.Check(loaded.Count == 1 && loaded[0].AppName == "game" && Math.Abs(loaded[0].AvgFps - 50) < 0.5, "session file: a report is read back");
+            T.Check(loaded.Count == 1 && loaded[0].AppName == "Cyberpunk2077" && Math.Abs(loaded[0].AvgFps - 50) < 0.5, "session file: a report is read back");
 
             // Файл прежней версии: с отступами, короткой сессией и числом среди причин.
             var node = System.Text.Json.Nodes.JsonNode.Parse(good)!;
@@ -423,7 +423,7 @@ internal static class MonitorTests
             using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
                 sa = new SessionAnalyzer(dataDirectory: dir);
             T.Check(sa.GetReports(T0).Count == 0 && sa.LastError != null, "session file: a busy file is an error, not an empty history");
-            Play(sa, "second", T0.AddHours(1), 40);
+            Play(sa, "cs2", T0.AddHours(1), 40);
             sa.EndSession();
             T.Check(new SessionAnalyzer(dataDirectory: dir).GetReports(T0).Count == 2, "session file: reports of a file that was busy at start are not erased");
 
@@ -432,7 +432,7 @@ internal static class MonitorTests
             using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Delete))
             {
                 sa = new SessionAnalyzer(dataDirectory: dir);
-                Play(sa, "second", T0.AddHours(1), 40);
+                Play(sa, "cs2", T0.AddHours(1), 40);
                 sa.EndSession();
             }
             T.Check(File.ReadAllText(file) == good, "session file: unread reports are not overwritten");
@@ -441,7 +441,7 @@ internal static class MonitorTests
             sa = new SessionAnalyzer(dataDirectory: dir);
             string[] copies = Directory.GetFiles(dir, "session-reports.json.bad-*");
             T.Check(copies.Length == 1 && File.ReadAllText(copies[0]) == good[..(good.Length / 2)], "session file: a damaged file is kept aside");
-            Play(sa, "game", T0, 40);
+            Play(sa, "Cyberpunk2077", T0, 40);
             sa.EndSession();
             T.Check(new SessionAnalyzer(dataDirectory: dir).GetReports(T0).Count == 1, "session file: recording goes on after damage");
         }
@@ -455,7 +455,7 @@ internal static class MonitorTests
         var start = new DateTime(2026, 1, 10, 12, 0, 0, DateTimeKind.Local);
         // Замер раз в 2 секунды: все кадры приходят одной порцией.
         for (int i = 1; i <= 20; i++)
-            recorder.Record(new SensorSnapshot { Time = start.AddSeconds(i * 2), FpsOk = true, Fps = 100, FpsLabel = "game", NewFrameTimesMs = Enumerable.Repeat(10.0, 200).ToArray() });
+            recorder.Record(new SensorSnapshot { Time = start.AddSeconds(i * 2), FpsOk = true, Fps = 100, FpsLabel = "Cyberpunk2077", NewFrameTimesMs = Enumerable.Repeat(10.0, 200).ToArray() });
         var r = sessions.EndSession()!;
         T.Check(r.Seconds.Count >= 39 && r.Seconds.Skip(1).SkipLast(1).All(x => x.Frames is >= 99 and <= 101), $"recorder: frames return to their own seconds ({r.Seconds.Count})");
         T.Check(Math.Abs(r.AvgFps - 100) < 0.5 && Math.Abs(r.DurationSeconds - 40) < 0.5, $"recorder: average FPS and length are true (avg {r.AvgFps}, {r.DurationSeconds:0.0} s)");

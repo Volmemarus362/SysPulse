@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Windows.Shell;
+using System.Windows.Interop;
 using Microsoft.Win32;
 using SysPulse.Controls;
 using SysPulse.Services;
@@ -128,7 +129,7 @@ public sealed class ControlCenterWindow : Window
     private TextBlock? _chartInfo;
     private ComboBox? _metricBox, _rangeBox;
     private StackPanel? _procRows, _reportRows;
-    private TextBlock? _procStatus, _reportStatus;
+    private TextBlock? _procStatus, _reportStatus, _ignoredStatusText;
     private int _procSort; // 0 CPU, 1 RAM, 2 GPU
     private readonly List<Button> _sortButtons = new();
     private int _tick;
@@ -711,10 +712,11 @@ public sealed class ControlCenterWindow : Window
         return panel;
     }
 
-    private static readonly double[] ProcCols = { 3.2, 0.9, 1.0, 1.15, 1.0, 1.05 };
+    // PID — служебное поле, поэтому оно последнее: ЦП → Память → ГП → Видеопамять → PID.
+    private static readonly double[] ProcCols = { 3.2, 1.0, 1.15, 1.0, 1.05, 0.9 };
     private static Grid ProcHeader()
     {
-        var g = RowGrid(new[] { Loc.T("Процесс"), "PID", Loc.T("ЦП"), Loc.T("Память"), Loc.T("ГП"), Loc.T("Видеопамять") }, true);
+        var g = RowGrid(new[] { Loc.T("Процесс"), Loc.T("ЦП"), Loc.T("Память"), Loc.T("ГП"), Loc.T("Видеопамять"), "PID" }, true);
         g.Margin = new Thickness(6, 0, 18, 8);
         return g;
     }
@@ -757,11 +759,12 @@ public sealed class ControlCenterWindow : Window
             var name = string.IsNullOrWhiteSpace(p.DisplayName) ? p.Name : p.DisplayName;
             var g = RowGrid(new[]
             {
-                $"{name}  ·  {p.Name}.exe", p.Pid.ToString(CultureInfo.InvariantCulture),
+                $"{name}  ·  {p.Name}.exe",
                 $"{Fmt.N(p.CpuPercent, "0.0")}%",
                 SizeText(p.RamWorkingSetMb),
                 p.GpuPercent is double gp ? $"{Fmt.N(gp, "0.0")}%" : s.ProcessGpuAvailable ? "0%" : Loc.T("н/д"),
                 p.VramMb is double vr ? SizeText(vr) : s.ProcessGpuAvailable ? "—" : Loc.T("н/д"),
+                p.Pid.ToString(CultureInfo.InvariantCulture),
             }, false);
             var b = new Border { Child = g, Padding = new Thickness(6, 8, 18, 8), BorderBrush = Solid("#193049"), BorderThickness = new Thickness(0, 0, 0, 1), Background = Brushes.Transparent };
             _procRows.Children.Add(b);
@@ -800,7 +803,8 @@ public sealed class ControlCenterWindow : Window
                 if (MessageBox.Show(this, Loc.T("Удалить сохранённые отчёты игровых сессий?"), "SysPulse", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 _sessions.ClearReports();
                 RefreshReports();
-            })));
+            }),
+            MakeButton("Отслеживание сессий…", (_, _) => ShowSessionTrackingDialog())));
 
         // Панель сравнения A vs B (мини-CapFrameX)
         var cmpCard = new Border { Background = Panel, BorderBrush = Stroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 2, 0, 10) };
@@ -822,6 +826,8 @@ public sealed class ControlCenterWindow : Window
 
         _reportStatus = new TextBlock { Foreground = Muted, FontSize = 12, Margin = new Thickness(2, 0, 0, 8), TextWrapping = TextWrapping.Wrap };
         top.Children.Add(_reportStatus);
+        _ignoredStatusText = new TextBlock { Foreground = Muted, FontSize = 12, Margin = new Thickness(2, 0, 0, 8), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        top.Children.Add(_ignoredStatusText);
         DockPanel.SetDock(top, Dock.Top);
         panel.Children.Add(top);
         _reportRows = new StackPanel();
@@ -880,6 +886,12 @@ public sealed class ControlCenterWindow : Window
                 s.FpsOk ? Loc.Format("сейчас {0:0} FPS", s.Fps) : Loc.T("кадров пока нет"))
             : Loc.T("Активной игры сейчас нет. Запустите игру при работающем помощнике датчиков, и отчёт появится автоматически.");
         _reportStatus.Text = active + "\n" + Loc.Format("Сохранено отчётов: {0}.", reps.Count);
+        if (_ignoredStatusText != null)
+        {
+            string ignoredList = string.Join(", ", _settings.IgnoredSessionApps);
+            _ignoredStatusText.Text = ignoredList.Length == 0 ? "" : Loc.Format("Не отслеживаются: {0}", ignoredList);
+            _ignoredStatusText.Visibility = ignoredList.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
 
         // Список меняется, только когда завершается или удаляется сессия: без причины строки не пересоздаём.
         string sig = string.Join("|", reps.Select(r => r.Id));
@@ -903,6 +915,73 @@ public sealed class ControlCenterWindow : Window
     }
 
     private const int MaxReportCards = 12;
+
+    /// <summary>
+    /// Диалог «Отслеживание сессий»: список приложений из последних сессий и уже отключённых.
+    /// Отметка снимает приложение с отслеживания: его отчёты удаляются, активная сессия закрывается
+    /// без сохранения, новые кадры и снимки FPS от него игнорируются.
+    /// </summary>
+    private void ShowSessionTrackingDialog()
+    {
+        var ignored = new HashSet<string>(_settings.IgnoredSessionApps, StringComparer.OrdinalIgnoreCase);
+        var recent = _sessions.GetReports();
+        var apps = new List<string>();
+        foreach (var r in recent)
+            if (!string.IsNullOrWhiteSpace(r.AppName) && !apps.Contains(r.AppName, StringComparer.OrdinalIgnoreCase)) apps.Add(r.AppName);
+        foreach (var name in _settings.IgnoredSessionApps)
+            if (!apps.Contains(name, StringComparer.OrdinalIgnoreCase)) apps.Add(name);
+
+        var dlg = new Window
+        {
+            Title = Loc.T("Отслеживание сессий"),
+            Owner = this,
+            Width = 540,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            Background = Bg,
+            Foreground = Ink,
+            ShowInTaskbar = false,
+        };
+        dlg.SourceInitialized += (_, _) =>
+        {
+            IntPtr handle = new WindowInteropHelper(dlg).Handle;
+            if (handle != IntPtr.Zero) Native.UseDarkTitleBar(handle);
+        };
+        var root = new StackPanel { Margin = Th(22, 16, 22, 16) };
+        root.Children.Add(new TextBlock
+        {
+            Text = Loc.T("Отметьте игры и программы, которые не нужно записывать в сессии. Их отчёты будут удалены из истории, а новые сессии перестанут создаваться. Снимите отметку, чтобы снова включить отслеживание."),
+            Foreground = Muted, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = Th(0, 0, 0, 12),
+        });
+        var rows = new StackPanel();
+        var boxes = new List<(string App, CheckBox Box)>();
+        if (apps.Count == 0)
+            rows.Children.Add(new TextBlock { Text = Loc.T("Пока нет сохранённых сессий и отключённых приложений."), Foreground = Muted, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+        foreach (var app in apps)
+        {
+            var last = recent.FirstOrDefault(r => string.Equals(r.AppName, app, StringComparison.OrdinalIgnoreCase));
+            string label = last != null ? $"{app} · {Fmt.DayTime(last.StartLocal)}" : app;
+            var box = CheckRow(label, ignored.Contains(app));
+            boxes.Add((app, box));
+            rows.Children.Add(box);
+        }
+        root.Children.Add(new ScrollViewer { Content = rows, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = Th(0, 0, 0, 14) });
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(Margin(MakeButton("Отменить", (_, _) => dlg.Close()), 0, 0, 8, 0));
+        buttons.Children.Add(MakeButton("Применить", (_, _) =>
+        {
+            _settings.IgnoredSessionApps = boxes.Where(b => b.Box.IsChecked == true).Select(b => b.App).ToList();
+            _settings.Normalize();
+            _sessions.SetIgnoredApps(_settings.IgnoredSessionApps);
+            _apply();
+            dlg.Close();
+            RefreshReports();
+        }));
+        root.Children.Add(buttons);
+        dlg.Content = root;
+        dlg.ShowDialog();
+    }
 
     private static Border BuildReportCard(SessionReport r)
     {
@@ -1582,6 +1661,35 @@ public sealed class ControlCenterWindow : Window
         var sp = new StackPanel();
         sp.Children.Add(Section("ПАНЕЛЬ ЗАДАЧ, СЕТЬ И ЗАПУСК БЕЗ UAC"));
         sp.Children.Add(Toggle("Показывать мини-полоску на панели задач Windows", () => _settings.TaskbarStripEnabled, v => _settings.TaskbarStripEnabled = v));
+        var stripStyleRow = FormRow("Стиль мини-полоски");
+        stripStyleRow.Children.Add(Choice(300, () => _settings.TaskbarStripStyle, v => _settings.TaskbarStripStyle = (string)v,
+            ("Aurora", "aurora"), ("Классика", "classic"), ("Моно", "mono"), ("С кривыми", "curve")));
+        sp.Children.Add(stripStyleRow);
+        sp.Children.Add(SubSection("ПОКАЗАТЕЛИ МИНИ-ПОЛОСКИ"));
+        var stripMetricsPanel = new WrapPanel();
+        foreach (var (kind, label) in new[] { ("cpu", "ЦП"), ("gpu", "ГП"), ("ram", "Память"), ("net", "Сеть"), ("ping", "Пинг"), ("fps", "FPS") })
+        {
+            var stripBox = CheckRow(label, _settings.TaskbarStripMetrics.Contains(kind, StringComparer.OrdinalIgnoreCase));
+            stripBox.Margin = Th(0, 5, 16, 7);
+            stripBox.Tag = kind;
+            stripBox.Click += (_, _) =>
+            {
+                var next = new List<string>(_settings.TaskbarStripMetrics);
+                if (stripBox.IsChecked == true)
+                {
+                    if (!next.Contains(kind, StringComparer.OrdinalIgnoreCase)) next.Add(kind);
+                }
+                else next.RemoveAll(v => string.Equals(v, kind, StringComparison.OrdinalIgnoreCase));
+                _settings.TaskbarStripMetrics = next;
+                SaveApply();
+                _settings.Normalize();
+                foreach (var child in stripMetricsPanel.Children.OfType<CheckBox>())
+                    child.IsChecked = child.Tag is string tag && _settings.TaskbarStripMetrics.Contains(tag, StringComparer.OrdinalIgnoreCase);
+            };
+            stripMetricsPanel.Children.Add(stripBox);
+        }
+        sp.Children.Add(stripMetricsPanel);
+        sp.Children.Add(Note("Отметьте показатели, которые должны быть видны в мини-полоске на панели задач. Aurora рисует их с градиентом, «Классика» — значки и цифры, «Моно» — одноцветный строгий вид, «С кривыми» — ещё и мини-графики ЦП и ГП. Если полоска не помещается в панель, последние показатели временно скрываются, но не удаляются из настроек."));
         sp.Children.Add(Toggle("Измерять пинг и потери пакетов (отправляет запросы на сервер ниже раз в несколько секунд)", () => _settings.PingEnabled, v =>
         {
             _settings.PingEnabled = v;

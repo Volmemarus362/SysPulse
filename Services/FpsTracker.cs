@@ -166,6 +166,7 @@ public sealed class FpsTracker : IDisposable
 
     /// <summary>Служебное приложение/оверлей, а не игра: такие кадры не должны попадать в отчёты сессий.</summary>
     public static bool IsNonGameActivity(string? app) => IsNonGame(app);
+    internal static bool IsKnownNonGame(string? app) => IsNonGame(app);
 
     /// <summary>Техническая метка «нет PresentMon.exe»: MonitorService по ней показывает понятную причину.</summary>
     public const string PresentMonMissing = "PresentMon.exe not found";

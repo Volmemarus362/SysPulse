@@ -288,6 +288,8 @@ public sealed class SessionAnalyzer
     /// <summary>Файл есть, но не прочитан: перед записью его нужно дочитать или отложить копию.</summary>
     private bool _unreadFile;
     private string? _lastError;
+    /// <summary>Приложения, которые пользователь снял с отслеживания: их сессии не пишутся и отчёты удаляются.</summary>
+    private volatile HashSet<string> _ignored = new(StringComparer.OrdinalIgnoreCase);
 
     public int MaxStoredSessions { get; }
     public TimeSpan IdleGap { get; }
@@ -334,7 +336,8 @@ public sealed class SessionAnalyzer
     public void AddFrame(double frameTimeMs, DateTime timestamp, string? appName)
     {
         if (!double.IsFinite(frameTimeMs) || frameTimeMs <= 0) return;
-        if (FpsTracker.IsNonGameActivity(appName)) return;
+        if (IsIgnoring(appName)) return;
+        if (!GameSessionDetector.IsGameSessionApp(appName)) return;
         var ts = ToUtc(timestamp);
         string app = NormalizeApp(appName);
         SessionReport? completed;
@@ -373,7 +376,8 @@ public sealed class SessionAnalyzer
     public void AddFpsSnapshot(DateTime timestamp, double fps, string? appName)
     {
         if (!double.IsFinite(fps) || fps <= 0) return;
-        if (FpsTracker.IsNonGameActivity(appName)) return;
+        if (IsIgnoring(appName)) return;
+        if (!GameSessionDetector.IsGameSessionApp(appName)) return;
         var ts = ToUtc(timestamp);
         string app = NormalizeApp(appName);
         SessionReport? completed;
@@ -405,10 +409,14 @@ public sealed class SessionAnalyzer
         {
             completed = CloseIdleUnsafe(ts);
             var current = _next ?? _active;
-            string? app = string.IsNullOrWhiteSpace(sample.AppName) ? null : NormalizeApp(sample.AppName);
-            var target = app == null ? current : IsApp(_next, app) ? _next : IsApp(_active, app) ? _active : null;
-            if (target != null && ts >= target.StartUtc) ApplyEnvironmentUnsafe(target, ts, sample);
-            else if (target == null && current != null && ts >= current.StartUtc)
+            // Пустое имя — общий замер датчиков без привязки к программе: он полностью относится к активной игре.
+            // Имя чужой программы (не игры или другой игры) даёт только температуры/нагрузку, без её кадров и толчков.
+            bool common = string.IsNullOrWhiteSpace(sample.AppName);
+            string? app = common ? null : NormalizeApp(sample.AppName);
+            var target = common ? current : IsApp(_next, app!) ? _next : IsApp(_active, app!) ? _active : null;
+            if (target != null && ts >= target.StartUtc && (common || GameSessionDetector.IsGameSessionApp(sample.AppName)))
+                ApplyEnvironmentUnsafe(target, ts, sample);
+            else if (current != null && ts >= current.StartUtc)
                 ApplyEnvironmentUnsafe(current, ts, sample with { StutterCountDelta = 0, WorstFrameMs = null, FrametimeMs = null, GpuBusyMs = null });
         }
         RaiseCompleted(completed);
@@ -489,6 +497,37 @@ public sealed class SessionAnalyzer
             _unreadFile = false;
             SaveReportsUnsafe();
         }
+    }
+
+    /// <summary>Идёт ли наблюдение за приложением: снятые с отслеживания не дают новых сессий.</summary>
+    public bool IsIgnoring(string? appName) => _ignored.Contains(NormalizeApp(appName));
+
+    /// <summary>
+    /// Заменяет список приложений, снятых с отслеживания. Их отчёты удаляются из истории,
+    /// а активные сессии прекращаются; файл истории перезаписывается сразу.
+    /// </summary>
+    /// <returns>true, если список изменился.</returns>
+    public bool SetIgnoredApps(IEnumerable<string>? names)
+    {
+        var next = new HashSet<string>(
+            (names ?? Array.Empty<string>()).Select(NormalizeApp).Where(n => n.Length > 0 && n != "Unknown"),
+            StringComparer.OrdinalIgnoreCase);
+        lock (_sync)
+        {
+            if (next.SetEquals(_ignored)) return false;
+            _ignored = next;
+            bool removed = false;
+            if (_active != null && next.Contains(_active.AppName)) { _active = null; removed = true; }
+            if (_next != null && next.Contains(_next.AppName)) { _next = null; removed = true; }
+            removed |= _reports.RemoveAll(r => next.Contains(NormalizeApp(r.AppName))) > 0;
+            if (removed)
+            {
+                // Если файл ещё не дочитан, SaveReportsUnsafe сначала загрузит его (уже с фильтром)
+                // и только затем запишет очищенную историю.
+                SaveReportsUnsafe();
+            }
+        }
+        return true;
     }
 
     // ---------- internals (вызываются под _sync) ----------
@@ -867,7 +906,8 @@ public sealed class SessionAnalyzer
             {
                 r.AppName ??= "";
                 // Старые версии сохраняли в отчёты кадры обоев, браузеров и служб периферии — не показываем этот шум.
-                if (FpsTracker.IsNonGameActivity(r.AppName)) continue;
+                if (!GameSessionDetector.IsRecognizedGameReport(r.AppName)) continue;
+                if (_ignored.Contains(NormalizeApp(r.AppName))) continue;
                 r.ThrottleReasons = (r.ThrottleReasons ?? new()).Where(t => t?.Reason != null && t.Reason.Any(char.IsLetter)).ToList();
                 r.Seconds = CompactSeconds((r.Seconds ?? new()).Where(x => x != null).ToList(), MaxStoredPoints);
                 r.TopStutterCulprits ??= new List<LocText>();

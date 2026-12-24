@@ -80,10 +80,10 @@ internal sealed class StudioHorizonTheme : WidgetTheme
     {
         if (cfg.Compact) return CompactHeight;
         int n = Panels(s, cfg).Count;
-        if (n == 0) return 101;
+        if (n == 0) return 101 + (StudioDraw.HasHeaderTail(s, cfg) ? 24 : 0);
         int rows = n <= 5 ? 1 : n <= 12 ? 2 : 3;
         double tileH = rows == 3 ? 150 : 168;
-        return 50 + rows * tileH + (rows - 1) * 8 + 11;
+        return StudioDraw.ExpandedMeasure(rows * tileH + (rows - 1) * 8, s, cfg);
     }
 
     private bool FindLayout(int n, double aw, double ah, out int cols, out int rows, out double gap)

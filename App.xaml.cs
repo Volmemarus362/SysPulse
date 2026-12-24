@@ -262,6 +262,7 @@ public partial class App : Application
         if (_recorder != null) return;
         _journal ??= new HistoryJournal(TimeSpan.FromMinutes(Math.Clamp(_settings.HistoryMinutes, 1, 720)), TimeSpan.FromSeconds(1));
         _sessions ??= new SessionAnalyzer(20, TimeSpan.FromSeconds(15), _store.DirectoryPath, Math.Max(0.25, _settings.PollIntervalMs / 1000.0));
+        _sessions.SetIgnoredApps(_settings.IgnoredSessionApps);
         _recorder = new SnapshotRecorder(_journal, _sessions);
     }
 
@@ -444,10 +445,11 @@ public partial class App : Application
         {
             if (_taskbarStrip == null)
             {
-                _taskbarStrip = new TaskbarStripWindow();
+                _taskbarStrip = new TaskbarStripWindow(_settings);
                 _taskbarStrip.Clicked += ShowControlCenter;
             }
             if (!_taskbarStrip.IsVisible) _taskbarStrip.Show();
+            _taskbarStrip.ApplySettings();
             if (_monitor?.Latest != null) _taskbarStrip.UpdateSnapshot(_monitor.Latest);
         }
         else if (_taskbarStrip != null)
@@ -496,6 +498,7 @@ public partial class App : Application
     {
         ApplyPotatoProfile();
         _settings.Normalize();
+        _sessions?.SetIgnoredApps(_settings.IgnoredSessionApps);
         Loc.SetLanguage(_settings.Language);
         NoticeManualUiChange();
         SaveSoon();

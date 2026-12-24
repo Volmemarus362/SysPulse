@@ -35,6 +35,8 @@ internal static class ThemeTests
                 SensorsAndDisks();
                 Descriptions();
                 TrayMenu();
+                CompactStripCore();
+                TaskbarStrip();
             }
             catch (Exception ex) { error = ex; }
             finally
@@ -143,7 +145,8 @@ internal static class ThemeTests
             foreach (var kind in Enum.GetValues<MetricKind>()) disks.SetEnabled(kind, kind == MetricKind.SsdTemp);
             disks.HiddenDisks = new() { 1 };
             texts = Render(theme, Sample(), disks).Texts.Select(d => d.Text).ToList();
-            T.Check(texts.Any(t => t.StartsWith("47")) && !texts.Any(t => t is "37%" or "38%"), $"disk load is not shown when only the temperature is enabled: {theme.Id}");
+            T.Check(texts.Any(t => t.StartsWith("47")) && !texts.Any(t => t is "37%" or "38%"),
+                $"disk load is not shown when only the temperature is enabled: {theme.Id} [{string.Join(" | ", texts)}]");
             T.Check(!texts.Any(t => t == "D" || t.StartsWith("D ·") || t.Contains("WD20EZBX")), $"a hidden disk is not drawn: {theme.Id}");
         }
     }
@@ -233,6 +236,165 @@ internal static class ThemeTests
             catch (ArgumentException ex) { message = ex.Message; }
             T.Check(message != null && !Cyrillic.IsMatch(message), $"fan curve error text is English: {message}");
         }
+    }
+
+    /// <summary>
+    /// Компактная полоска виджета: ядро (загрузка ЦП и ГП с температурами, FPS, батарея и часы)
+    /// остаётся при сужении окна; старая настройка температур его больше не отключает.
+    /// </summary>
+    private static void CompactStripCore()
+    {
+        var missingLoad = new SortedSet<string>();
+        var missingTemp = new SortedSet<string>();
+        var outside = new SortedSet<string>();
+        var overlaps = new SortedSet<string>();
+        int rendered = 0;
+        foreach (string lang in new[] { "ru", "en", "de", "ja" })
+            foreach (var theme in ThemeRegistry.All)
+                foreach (int w in new[] { 480, 520, 580, 660 })
+                {
+                    var cfg = Settings(theme.Id, lang);
+                    cfg.Compact = true;
+                    cfg.CompactShowTemps = false; // старое значение из settings.json не должно убирать температуры
+                    foreach (var kind in new[] { MetricKind.Fps, MetricKind.CpuLoad, MetricKind.CpuTemp, MetricKind.GpuLoad, MetricKind.GpuTemp }) cfg.SetEnabled(kind, false);
+                    int h = w >= 560 ? 60 : 40;
+                    var (drawn, width, height) = Render(theme, Sample(), cfg, w, h);
+                    rendered++;
+                    string where = $"{theme.Id}/{lang} {w}x{h}: ";
+                    var shown = drawn.Select(d => d.Text).ToList();
+                    if (!(shown.Any(t => t == "97%") && shown.Any(t => t == "63%"))) missingLoad.Add(where + string.Join(" | ", shown));
+                    if (!(shown.Any(t => t == "71°") && shown.Any(t => t == "76°"))) missingTemp.Add(where + string.Join(" | ", shown));
+                    foreach (var d in drawn)
+                        if (!d.Box.IsEmpty && (d.Box.Left < -1 || d.Box.Top < -1 || d.Box.Right > width + 1 || d.Box.Bottom > height + 1))
+                            outside.Add(where + d.Text);
+                    for (int i = 0; i < drawn.Count; i++)
+                        for (int j = i + 1; j < drawn.Count; j++)
+                        {
+                            var common = Rect.Intersect(drawn[i].Box, drawn[j].Box);
+                            if (!common.IsEmpty && common.Width > 1 && common.Height > 1)
+                                overlaps.Add($"{where}{drawn[i].Text} × {drawn[j].Text}");
+                        }
+                }
+        T.Check(rendered >= 190 && missingLoad.Count == 0, $"compact strip: CPU and GPU load are always shown ({rendered} runs) {List(missingLoad)}");
+        T.Check(missingTemp.Count == 0, $"compact strip: CPU and GPU temperatures are always shown {List(missingTemp)}");
+        T.Check(outside.Count == 0, $"compact strip: no text leaves the strip {List(outside)}");
+        T.Check(overlaps.Count == 0, $"compact strip: no overlapping texts {List(overlaps)}");
+
+        // Без датчиков температуры остаётся прочерк, но не «0°» и не исчезновение слота.
+        var cfg2 = Settings("horizon", "en");
+        cfg2.Compact = true;
+        var noTemp = Sample();
+        noTemp.GpuTemp = 0;
+        noTemp.GpuTempSensorAvailable = false;
+        noTemp.CpuTempC = null;
+        var (drawn2, _, _) = Render(ThemeRegistry.Get("horizon"), noTemp, cfg2, 500, 40);
+        var texts2 = drawn2.Select(d => d.Text).ToList();
+        T.Check(texts2.Any(t => t == "97%") && texts2.Any(t => t == "63%") && texts2.Count(t => t == "—") >= 2 && !texts2.Any(t => Regex.IsMatch(t, @"^0\s*°")),
+            $"compact strip: missing temperature sensors show dashes, not 0° [{string.Join(" | ", texts2)}]");
+    }
+
+    /// <summary>Мини-полоска на панели задач: стили и отключаемые показатели.</summary>
+    private static void TaskbarStrip()
+    {
+        var full = TaskbarStripCatalog.Normalize(new[] { "fps", "cpu", "ping", "gpu", "bogus", "net", "ram", "fps" });
+        T.Check(full.SequenceEqual(new[] { "cpu", "gpu", "ram", "net", "ping", "fps" }), $"taskbar strip: metrics keep the canonical order {List(full)}");
+        var only = TaskbarStripCatalog.Normalize(new[] { "ping" });
+        T.Check(only.SequenceEqual(new[] { "ping" }), "taskbar strip: any metric set is accepted, CPU and GPU are not forced");
+        var none = TaskbarStripCatalog.Normalize(Array.Empty<string>());
+        T.Check(none.Count == 0, "taskbar strip: all metrics can be switched off");
+        T.Check(TaskbarStripCatalog.DefaultEnabled().SequenceEqual(new[] { "cpu", "gpu", "ram", "net", "fps" }), "taskbar strip: ping is off by default, the rest is on");
+        foreach (string raw in TaskbarStripCatalog.Styles)
+        {
+            var cfg = new AppSettings { TaskbarStripStyle = raw };
+            cfg.Normalize();
+            T.Check(cfg.TaskbarStripStyle == raw, $"taskbar strip: style '{raw}' is kept");
+        }
+        var bad = new AppSettings { TaskbarStripStyle = "bogus" };
+        bad.Normalize();
+        T.Check(TaskbarStripCatalog.Styles.Contains(bad.TaskbarStripStyle), $"taskbar strip: unknown style falls back to a known one ('{bad.TaskbarStripStyle}')");
+
+        var sample = Sample();
+        var sets = new List<string[]>
+        {
+            new[] { "cpu", "gpu", "ram", "net", "ping", "fps" },
+            new[] { "cpu", "gpu" },
+            new[] { "fps", "ram" },
+            new[] { "net" },
+            new[] { "ping" },
+        };
+        var missing = new SortedSet<string>();
+        var outside = new SortedSet<string>();
+        var overlaps = new SortedSet<string>();
+        var leaked = new SortedSet<string>();
+        int runs = 0;
+        foreach (string lang in new[] { "ru", "en", "de", "ja" })
+            foreach (string style in TaskbarStripCatalog.Styles)
+                foreach (var metrics in sets)
+                    foreach (int h in new[] { 24, 30, 36 })
+                    {
+                        var (texts, width) = RenderTaskbarStrip(style, metrics, h, sample, lang);
+                        runs++;
+                        string where = $"{style}/{lang}/{h}/{string.Join("+", metrics)}: ";
+                        string allTexts = string.Join(" | ", texts.Select(t => t.Text));
+                        string want(string kind, IEnumerable<string> candidates, bool condition)
+                        {
+                            if (condition && !texts.Any(t => candidates.Any(c => t.Text.Contains(c)))) missing.Add(where + kind + " — " + allTexts);
+                            return allTexts;
+                        }
+                        _ = want("cpu load", new[] { "63%" }, metrics.Contains("cpu"));
+                        _ = want("cpu temp", new[] { "76°" }, metrics.Contains("cpu"));
+                        _ = want("gpu load", new[] { "97%" }, metrics.Contains("gpu"));
+                        _ = want("gpu temp", new[] { "71°" }, metrics.Contains("gpu"));
+                        _ = want("ram", new[] { "58%" }, metrics.Contains("ram"));
+                        _ = want("fps", new[] { "144" }, metrics.Contains("fps"));
+                        _ = want("ping", new[] { "24 ms" }, metrics.Contains("ping"));
+                        if (metrics.Contains("net") && !texts.Any(t => t.Text.Contains("↓") || t.Text.Contains("↑"))) missing.Add(where + "net — " + allTexts);
+                        if (lang != "ru" && texts.Any(t => Cyrillic.IsMatch(t.Text))) leaked.Add(where + allTexts);
+                        foreach (var d in texts)
+                            if (!d.Box.IsEmpty && (d.Box.Left < -1 || d.Box.Top < -1 || d.Box.Right > width + 1 || d.Box.Bottom > h + 1))
+                                outside.Add(where + d.Text);
+                        for (int i = 0; i < texts.Count; i++)
+                            for (int j = i + 1; j < texts.Count; j++)
+                            {
+                                var common = Rect.Intersect(texts[i].Box, texts[j].Box);
+                                if (!common.IsEmpty && common.Width > 1 && common.Height > 1)
+                                    overlaps.Add($"{where}{texts[i].Text} × {texts[j].Text}");
+                            }
+                    }
+        T.Check(runs == 240 && missing.Count == 0, $"taskbar strip: every enabled metric is drawn in every style ({runs} runs) {List(missing)}");
+        T.Check(outside.Count == 0, $"taskbar strip: no text leaves the strip {List(outside)}");
+        T.Check(overlaps.Count == 0, $"taskbar strip: no overlapping texts {List(overlaps)}");
+        T.Check(leaked.Count == 0, $"taskbar strip: no Russian text left in other languages {List(leaked)}");
+
+        var (emptyTexts, emptyWidth) = RenderTaskbarStrip("aurora", Array.Empty<string>(), 30, sample, "ru");
+        T.Check(emptyTexts.Count == 0 && emptyWidth > 0, $"taskbar strip: an empty metric set draws nothing but still has a width ({emptyWidth:0})");
+
+        // Без датчиков температуры вместо «0°» и пропажи слота — прочерк.
+        var noTemp = Sample();
+        noTemp.GpuTemp = 0;
+        noTemp.GpuTempSensorAvailable = false;
+        noTemp.CpuTempC = null;
+        var (dashTexts, _) = RenderTaskbarStrip("curve", new[] { "cpu", "gpu" }, 30, noTemp, "ru");
+        string dashList = string.Join(" | ", dashTexts.Select(t => t.Text));
+        T.Check(dashTexts.Any(t => t.Text == "63%") && dashTexts.Any(t => t.Text == "97%")
+            && dashTexts.All(t => !t.Text.EndsWith("°")), $"taskbar strip: missing temperature sensors leave no 0° [{dashList}]");
+    }
+
+    private static (List<Drawn> Texts, double Width) RenderTaskbarStrip(string style, string[] metrics, double h, SensorSnapshot s, string lang, double width = 0)
+    {
+        var cfg = new AppSettings { TaskbarStripStyle = style, TaskbarStripMetrics = new List<string>(metrics), Language = lang };
+        cfg.Normalize();
+        Loc.SetLanguage(lang);
+        var texts = new List<Drawn>();
+        Painter.TextDrawn = (text, box) => texts.Add(new(text.Text, box));
+        try
+        {
+            using var dc = new DrawingVisual().RenderOpen();
+            var p = new Painter(dc, 1.0);
+            double w = TaskbarStripView.Render(p, h, s, cfg);
+            return (texts, w);
+        }
+        finally { Painter.TextDrawn = null; }
     }
 
     private static (List<Drawn> Texts, double Width, double Height) Render(WidgetTheme theme, SensorSnapshot s, AppSettings cfg, double w = 0, double h = 0)

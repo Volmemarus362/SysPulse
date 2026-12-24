@@ -108,7 +108,7 @@ public sealed class WidgetView : FrameworkElement
             {
                 if (_settings.Compact)
                 {
-                    mw = Math.Clamp(mw, 340, WidgetTheme.CompactWidth);
+                    mw = Math.Clamp(mw, 480, WidgetTheme.CompactWidth);
                     mh = Math.Clamp(mh, 40, WidgetTheme.CompactHeight);
                 }
                 return new Size(Math.Round(Math.Max(1, mw)), Math.Round(Math.Max(1, mh)));
@@ -140,7 +140,7 @@ public sealed class WidgetView : FrameworkElement
     /// <summary>Минимальная ширина окна в DIP для текущего формата и темы.</summary>
     public double MinimumWindowWidth()
     {
-        if (IsFluid) return _settings.Compact ? 340 : MinManualWidth;
+        if (IsFluid) return _settings.Compact ? 480 : MinManualWidth;
         if (_settings.Compact) return CompactRenderer.WidthFor(_settings) * RenderScale();
         if (_theme is HorizonTheme) return MinManualWidth + 90;
         return MinManualWidth;

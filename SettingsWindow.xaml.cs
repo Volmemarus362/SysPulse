@@ -79,7 +79,6 @@ public partial class SettingsWindow : Window
             ShowClockCheck.IsChecked = _settings.ShowClock;
             ClickThroughCheck.IsChecked = _settings.ClickThrough;
             CompactCheck.IsChecked = _settings.Compact;
-            CompactTempsCheck.IsChecked = _settings.CompactShowTemps;
             HideTongueCheck.IsChecked = _settings.HideTongueEnabled;
             if (ShowHidCheck != null) ShowHidCheck.IsChecked = _settings.ShowHidBattery;
             AutoStartCheck.IsChecked = AutoStartService.IsEnabled();
@@ -625,13 +624,6 @@ public partial class SettingsWindow : Window
         _onChanged();
     }
 
-    private void CompactTemps_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_loading || CompactTempsCheck == null) return;
-        _settings.CompactShowTemps = CompactTempsCheck.IsChecked == true;
-        _onChanged();
-    }
-
     private void HideTongue_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading || HideTongueCheck == null) return;
@@ -709,7 +701,6 @@ public partial class SettingsWindow : Window
             ClickThroughCheck.IsChecked = _settings.ClickThrough;
             UpdateClickThroughLabel();
             CompactCheck.IsChecked = _settings.Compact;
-            CompactTempsCheck.IsChecked = _settings.CompactShowTemps;
             HideTongueCheck.IsChecked = _settings.HideTongueEnabled;
             ScaleSlider.Value = Math.Round(Fmt.Clamp(_settings.Scale, 0.60, 2.0) * 100);
             ScaleValueText.Text = $"{ScaleSlider.Value:0}%";
@@ -763,7 +754,6 @@ public partial class SettingsWindow : Window
             UpdateClickThroughLabel();
             CompactCheck.Content = Loc.T("Компактная полоска: FPS · ГП · ЦП");
             CompactCheck.ToolTip = Loc.T("Оставляет название и краткую сводку. Стрелка в заголовке разворачивает виджет обратно");
-            CompactTempsCheck.Content = Loc.T("Температуры ГП и ЦП в компактной полоске");
             HideTongueCheck.Content = Loc.T("Язычок у верхнего края: полностью прятать виджет");
             HideTongueCheck.ToolTip = Loc.T("Маленькая вкладка остаётся на краю экрана. Нажмите на неё, чтобы вернуть виджет");
             AutoStartCheck.Content = Loc.T("Автозапуск при входе в Windows");
