@@ -98,7 +98,7 @@ internal static class StudioCompact
         double hidW = 0;
         if (m.Hid && batteries.Count == 0)
             hidW = W("—", "HID", null);
-        else if (batteries.Count > 0)
+        else if (m.Hid && batteries.Count > 0)
         {
             for (int i = 0; i < shown; i++)
             {
@@ -160,6 +160,33 @@ internal static class StudioCompact
                 fallback = cand;
             }
             if (lay != null) break;
+        }
+        // В очень узкой полоске HID-слот уступает первым: заряд не должен заезжать
+        // на кнопку «Центр управления». На 340 DIP FPS/ГП/ЦП при этом остаются.
+        if (lay == null && m.Hid)
+        {
+            m.Hid = false;
+            fallback = null;
+            foreach (double scale in new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70 })
+            {
+                var cand = MeasureLayout(p, k, h, hd, s, m, batteries, 1, 0, scale, cfg.ShowClock);
+                double area = cand.ContentRight - (cand.Brand ? hd.BrandRight + 15 : hd.Pad) - (cand.ShowClock ? cand.ClockW + 9 : 0);
+                if (cand.Total <= area + 0.5) { lay = cand; break; }
+                fallback = cand;
+            }
+        }
+        // Последний резерв для экстремально узкого окна: оставляем ГП и ЦП.
+        if (lay == null && m.Fps)
+        {
+            m.Fps = false;
+            fallback = null;
+            foreach (double scale in new[] { 1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73, 0.70 })
+            {
+                var cand = MeasureLayout(p, k, h, hd, s, m, batteries, 1, 0, scale, cfg.ShowClock);
+                double area = cand.ContentRight - (cand.Brand ? hd.BrandRight + 15 : hd.Pad) - (cand.ShowClock ? cand.ClockW + 9 : 0);
+                if (cand.Total <= area + 0.5) { lay = cand; break; }
+                fallback = cand;
+            }
         }
         lay ??= fallback;
         if (lay == null) return;
