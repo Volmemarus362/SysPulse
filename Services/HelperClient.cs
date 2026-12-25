@@ -5,7 +5,7 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Сторона основного приложения: запускает elevated-помощника (UAC), читает его показания
@@ -98,13 +98,13 @@ public sealed class HelperClient : IDisposable
         return Task.CompletedTask;
     }
 
-    /// <summary>SYSPULSE_HELPER_NOELEVATE=1 — только для отладки: помощник без UAC, чтобы проверить канал без прав администратора.</summary>
-    private static bool NoElevate => Environment.GetEnvironmentVariable("SYSPULSE_HELPER_NOELEVATE") == "1";
+    /// <summary>PULSEEYE_HELPER_NOELEVATE=1 — только для отладки: помощник без UAC, чтобы проверить канал без прав администратора.</summary>
+    private static bool NoElevate => Environment.GetEnvironmentVariable("PULSEEYE_HELPER_NOELEVATE") == "1";
 
     private static Process StartProcess()
     {
         string? exe = Environment.ProcessPath;
-        if (string.IsNullOrEmpty(exe)) throw new LocException("Не удалось определить путь к SysPulse.exe.");
+        if (string.IsNullOrEmpty(exe)) throw new LocException("Не удалось определить путь к PulseEye.exe.");
         var psi = new ProcessStartInfo
         {
             FileName = exe,
@@ -147,7 +147,7 @@ public sealed class HelperClient : IDisposable
             catch (UnauthorizedAccessException ex)
             {
                 pipe.Dispose();
-                throw new LocException("Windows не разрешила подключение к повышенному помощнику. Запустите SysPulse и подтвердите UAC под той же учётной записью.", ex);
+                throw new LocException("Windows не разрешила подключение к повышенному помощнику. Запустите PulseEye и подтвердите UAC под той же учётной записью.", ex);
             }
             catch (Exception ex) when (ex is TimeoutException or IOException)
             {
@@ -180,7 +180,7 @@ public sealed class HelperClient : IDisposable
         {
             NamedPipeClientStream? pipe = null;
             // Сначала тихий запуск через Планировщик (без окна UAC) — только если задача указывает точно
-            // на этот SysPulse.exe в папке, которую обычная программа изменить не может.
+            // на этот PulseEye.exe в папке, которую обычная программа изменить не может.
             if (!NoElevate && ScheduledTaskHelper.VerifyTaskTargetMatches(Environment.ProcessPath) && ScheduledTaskHelper.TryRunSilent())
                 pipe = await WaitForPipeAsync(null, TimeSpan.FromSeconds(13), () => ScheduledTaskHelper.TryRunSilent(), token).ConfigureAwait(false);
 

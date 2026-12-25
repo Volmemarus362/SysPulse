@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
-using SysPulse.Services;
+using PulseEye.Services;
 using Color = System.Windows.Media.Color;
 using Brush = System.Windows.Media.Brush;
 using Pen = System.Windows.Media.Pen;
@@ -9,12 +9,12 @@ using Point = System.Windows.Point;
 using FontWeight = System.Windows.FontWeight;
 using FontWeights = System.Windows.FontWeights;
 
-namespace SysPulse.Themes;
+namespace PulseEye.Themes;
 
 /// <summary>Единая палитра для нового адаптивного движка тем (вертикаль, горизонталь, компакт).</summary>
 internal sealed class StudioLook
 {
-    public string Id = "", Title = "SysPulse", Subtitle = "", Body = "Segoe UI", Num = "Bahnschrift";
+    public string Id = "", Title = "PulseEye", Subtitle = "", Body = "Segoe UI", Num = "Bahnschrift";
     public bool Light, Horizon;
     public FontWeight NumWeight = FontWeights.SemiBold;
     public Color BgTop, BgBottom, Border, Card, CardBorder, Accent, Accent2, Text, Muted, Dim, Good, Warn, Bad, GlowA, GlowB;
@@ -79,7 +79,7 @@ internal sealed class StudioLook
 
     public static StudioLook From(HorizonPalette p) => new()
     {
-        Id = p.Id, Title = "SysPulse", Subtitle = p.Subtitle, Body = "Segoe UI", Num = "Bahnschrift",
+        Id = p.Id, Title = "PulseEye", Subtitle = p.Subtitle, Body = "Segoe UI", Num = "Bahnschrift",
         NumWeight = FontWeights.SemiBold, Light = false, Horizon = true,
         BgTop = p.BgTop, BgBottom = p.BgBottom, Border = p.Border,
         Card = Painter.Mix(p.BgTop, p.Ink, 0.035), CardBorder = p.TileBorder,
@@ -91,7 +91,7 @@ internal sealed class StudioLook
     };
 }
 
-internal readonly record struct StudioHeader(Rect Toggle, Rect? Hide, Rect? Center, double Top, double Size, double Pad, double Bottom, double ContentTop, double BrandRight);
+internal readonly record struct StudioHeader(Rect Toggle, Rect? Hide, Rect? Center, double Top, double Size, double Pad, double Bottom, double ContentTop, double BrandRight, Rect? Battery = null);
 
 /// <summary>Общая графика нового поколения: фон, шапка, стеклянные поверхности, кнопки.</summary>
 internal static class StudioDraw
@@ -196,10 +196,12 @@ internal static class StudioDraw
         if (fw > 0.1) p.RoundRect(Gradient(from, to, 0), null, 0, x, y, Math.Min(w, fw), h, h / 2);
     }
 
-    public static void DrawButton(Painter p, double x, double y, double s, Color accent, Color accent2, bool light, StudioGlyph glyph)
+    public static void DrawButton(Painter p, double x, double y, double s, Color accent, Color accent2, bool light, StudioGlyph glyph, bool on = true)
     {
-        p.RoundRect(Gradient(A(accent2, (byte)(light ? 26 : 40)), A(accent, (byte)(light ? 18 : 28)), 45),
-            Painter.Br(A(accent2, (byte)(light ? 120 : 125))), 1, x, y, s, s, s * 0.32);
+        byte bgA = (byte)(light ? 26 : 40), bgB = (byte)(light ? 18 : 28), lineA = (byte)(light ? 120 : 125);
+        if (!on) { bgA = (byte)(light ? 14 : 22); bgB = (byte)(light ? 10 : 16); lineA = (byte)(light ? 80 : 92); }
+        p.RoundRect(Gradient(A(accent2, bgA), A(accent, bgB), 45),
+            Painter.Br(A(accent2, lineA)), 1, x, y, s, s, s * 0.32);
         var stroke = Painter.Stroke(Painter.Br(light ? Painter.Mix(accent2, Colors.Black, 0.2) : Painter.Mix(accent2, Colors.White, 0.28)), Math.Max(1.45, s * 0.055));
         double cx = x + s / 2, cy = y + s / 2, r = s * 0.155;
         if (glyph == StudioGlyph.Center)
@@ -210,6 +212,21 @@ internal static class StudioDraw
                 for (int iy = 0; iy < 2; iy++)
                     p.RoundRect(Painter.Br(light ? Painter.Mix(accent2, Colors.Black, 0.2) : Painter.Mix(accent2, Colors.White, 0.28)), null, 0.8,
                         cx - q - gap / 2 + ix * (q + gap), cy - q - gap / 2 + iy * (q + gap), q, q, Math.Max(1.4, s * 0.045));
+        }
+        else if (glyph == StudioGlyph.Battery)
+        {
+            // Батарея как переключатель: выключенное состояние — контур без сегментов.
+            double bw = s * 0.40, bh = s * 0.22, nub = s * 0.055;
+            var body = Painter.Stroke(Painter.Br(Painter.Mix(accent2, light ? Colors.Black : Colors.White, light ? 0.2 : 0.28)), Math.Max(1.2, s * 0.048));
+            p.Dc.DrawRoundedRectangle(null, body, new Rect(cx - bw / 2, cy - bh / 2, bw - nub, bh), bh * 0.28, bh * 0.28);
+            p.Dc.DrawRoundedRectangle(Painter.Br(Painter.Mix(accent2, light ? Colors.Black : Colors.White, light ? 0.2 : 0.28)), null,
+                new Rect(cx - bw / 2 + bw - nub + 0.8, cy - bh * 0.2, nub, bh * 0.4), nub * 0.4, nub * 0.4);
+            if (on)
+            {
+                double fillW = (bw - nub) * 0.56;
+                p.RoundRect(Painter.Br(Painter.Mix(accent2, light ? Colors.Black : Colors.White, light ? 0.2 : 0.28)), null, bh * 0.16,
+                    cx - bw / 2 + bh * 0.22, cy - bh * 0.24, fillW, bh * 0.48, bh * 0.16);
+            }
         }
         else if (glyph == StudioGlyph.Hide)
             p.Dc.DrawLine(stroke, new Point(cx - r, cy), new Point(cx + r, cy));
@@ -226,99 +243,125 @@ internal static class StudioDraw
     public static StudioHeader Header(Painter p, StudioLook k, double w, double h, SensorSnapshot s, AppSettings cfg, bool compact = false)
     {
         bool small = compact || h < 170 || w < 340;
-        double pad = compact ? Math.Clamp(w * 0.04, 9, 18) : Math.Clamp(w * 0.038, 8, 22);
+        double pad = compact ? Math.Clamp(w * 0.03, 8, 16) : Math.Clamp(w * 0.038, 8, 22);
         // В компактной полоске кнопки чуть меньше: место нужно обязательным часам и заряду.
-        double bs = compact ? Math.Clamp(h * 0.50, 21, 28) : (small ? 24 : 30);
+        // На узкой полоске кнопки дополнительно сжимаются, чтобы не отнимать ширину у показателей.
+        double bs = compact ? Math.Clamp(Math.Min(h * 0.50, w * 0.058), 21, 28) : (small ? 24 : 30);
         double top = compact ? (h - bs) / 2 : (small ? 5 : 10);
         double bottom = compact ? 0 : (small ? 8 : 11);
         double right = w - pad;
         Rect? hide = null;
         Rect toggle;
         double bx = right - bs;
-        if (cfg.HideTongueEnabled)
+        // Кнопка центра управления — крайняя справа (ближе всего к краю окна).
+        Rect? center = new Rect(bx, top, bs, bs);
+        DrawButton(p, bx, top, bs, k.Accent, k.Accent2, k.Light, StudioGlyph.Center);
+        // В компактной полоске рядом — переключатель отображения батареи HID.
+        Rect? battery = null;
+        if (compact)
         {
-            hide = new Rect(bx, top, bs, bs);
-            DrawButton(p, bx, top, bs, k.Accent, k.Accent2, k.Light, StudioGlyph.Hide);
-            bx -= bs + (compact ? 4 : 6);
+            bx -= bs + 3;
+            battery = new Rect(bx, top, bs, bs);
+            DrawButton(p, bx, top, bs, k.Accent2, k.Accent, k.Light, StudioGlyph.Battery, cfg.ShowHidBattery);
         }
+        bx -= bs + (compact ? 3 : 6);
         toggle = new Rect(bx, top, bs, bs);
         // Стрелка показывает действие: из обычного окна сворачиваем в полоску (вверх),
         // из полоски разворачиваем обратно в окно (вниз).
         DrawButton(p, bx, top, bs, k.Accent2, k.Accent, k.Light, compact ? StudioGlyph.Down : StudioGlyph.Up);
-        // Кнопка центра управления доступна и в компактной полоске — это самый быстрый путь к настройкам.
-        bx -= bs + (compact ? 3 : 6);
-        Rect? center = new Rect(bx, top, bs, bs);
-        DrawButton(p, bx, top, bs, k.Accent, k.Accent2, k.Light, StudioGlyph.Center);
+        bx -= bs + (compact ? 4 : 6);
+        if (cfg.HideTongueEnabled)
+        {
+            hide = new Rect(bx, top, bs, bs);
+            DrawButton(p, bx, top, bs, k.Accent, k.Accent2, k.Light, StudioGlyph.Hide);
+        }
 
         // В развёрнутом виде иконка заметно крупнее кнопок: появившаяся строка часов и заряда
         // освободила место в шапке, и логотип больше не обязан равняться высоте кнопки.
-        double logo = compact ? Math.Clamp(h * 0.57, 25, 34) : Math.Min(small ? 34 : 46, bs + 2 * top - 2);
+        // В развёрнутом виде знак чуть меньше и с запасом от верхнего края, а не вплотную к нему.
+        double logo = compact ? Math.Clamp(h * 0.57, 25, 34) : (small ? 32 : 42);
         double x = pad;
         // В обычном режиме название тоже уступает место датчикам на очень узком окне,
         // а в компактной полоске исчезает первым при сужении ниже естественной ширины.
         var batteries = !cfg.ShowHidBattery ? new List<WirelessBatteryInfo>() : s.WirelessBatteries.Where(b => b.ReportsLevel)
             .OrderByDescending(b => string.Equals(b.DeviceKind, "mouse", StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
-        // В компактной полоске при нескольких HID-устройствах отдаём их иконкам и процентам место бренда.
-        bool showBrand = compact ? w >= 620 && batteries.Count <= 1 : w >= 280;
+        // Бренд уступает место только тогда, когда реально не помещается: в компактной
+        // полоске — при нескольких HID-устройствах или на узкой ширине, в развёрнутом окне —
+        // когда для логотипа и названия уже нет места между краем и кнопками.
+        bool showBrand = compact ? (w >= 560 && batteries.Count <= 1) : w >= 210;
         double brandRight = 0;
-        bool reserveBattery = batteries.Count > 1 || (batteries.Count == 1 && w < 520);
+        double brandBottom = 0;
         const double clockW = 60;
         if (showBrand)
         {
             string hint = WidgetTheme.ClickThroughHint(cfg);
-            bool subtitle = !compact && !reserveBattery;
-            // В развёрнутом виде центрируем логотип (и подпись) по всей высоте шапки:
-            // она включает строку часов и заряда, поэтому логотип больше не прилипает к верху.
-            bool anyTailPre = !compact && (cfg.ShowClock || (cfg.ShowHidBattery && batteries.Count > 0));
-            double headerHeightPre = compact ? top + bs
-                : anyTailPre ? top + bs + (small ? 4 : 6) + 21 + (small ? 6 : 8)
-                : top + bs + (small ? 7 : 10);
-            double logoY = top + (bs - logo) / 2;
-            double brandShift = compact ? 0 : Math.Max(0, (headerHeightPre - logo) / 2 - logoY);
-            double ly0 = logoY + brandShift;
-            var lg = new LinearGradientBrush(k.Accent, k.Accent2, 45);
-            lg.Freeze();
-            p.RoundRect(lg, null, 0, x, ly0, logo, logo, logo * 0.30);
-            // Белая линия пульса, вписанная в квадрат логотипа.
-            double lx = x, ly = ly0, q = logo / 28.0;
-            var pts = new[]
-            {
-                new Point(lx + 6 * q, ly + 18 * q), new Point(lx + 10.5 * q, ly + 18 * q), new Point(lx + 13 * q, ly + 11.5 * q),
-                new Point(lx + 16.5 * q, ly + 23.5 * q), new Point(lx + 19.5 * q, ly + 8.5 * q), new Point(lx + 22 * q, ly + 18 * q), new Point(lx + 25.5 * q, ly + 18 * q),
-            };
-            var geo = new StreamGeometry();
-            using (var g = geo.Open()) { g.BeginFigure(pts[0], false, false); g.PolyLineTo(pts, true, true); }
-            geo.Freeze();
-            var pen = Painter.Stroke(Painter.Br(Colors.White), Math.Max(1.45, 2.15 * q));
-            p.Dc.DrawGeometry(null, pen, geo);
+            // Бренд держим в верхней строке, как и кнопки: строка часов и заряда живёт ниже,
+            // и подпись под названием не должна с ней пересекаться даже на узком окне.
+            double logoY = compact ? top + (bs - logo) / 2 : top + (small ? 3 : 6);
+            double ly0 = logoY;
+            brandBottom = ly0 + logo + (small ? 5 : 7);
+            // Знак PulseEye в палитре текущего оформления — вертикаль, горизонталь и полоска рисуют один знак.
+            BrandMark.Draw(p, x, ly0, logo, BrandPalette.For(k));
 
             double tx = x + logo + (small ? 7 : 9);
             double titleSize = compact ? 15.4 : (small ? 13.4 : 16.6);
             // Над подписью название приподнято: иначе хвосты «y» и «p» касаются её, особенно у иероглифов.
-            bool lift = compact ? hint.Length > 0 : subtitle;
-            double titleY = top + (bs - titleSize * 1.34) / 2 - (!lift ? 0.5 : compact ? 5 : small ? 2 : 3.2) + brandShift;
-            double titleW = p.DrawText(k.Title, tx, titleY, titleSize, Painter.Br(k.Text), FontWeights.Bold, "Segoe UI", bx - 48 - tx);
+            bool lift = compact ? hint.Length > 0 : true;
+            double titleY = top + (bs - titleSize * 1.34) / 2 - (!lift ? 0.5 : compact ? 5 : small ? 2 : 3.2);
+            double titleW = p.DrawText(k.Title, tx, titleY, titleSize, Painter.Br(k.Text), FontWeights.Bold, "Segoe UI", Math.Max(12, bx - 6 - tx));
             if (compact)
             {
                 // В компактной полоске под названием остаётся только практичная подсказка горячих клавиш.
                 double subW = hint.Length == 0 ? 0 : p.DrawText(hint, tx + 0.5, titleY + 19.8, 6.75, Painter.Br(A(k.Muted, 225)), FontWeights.SemiBold, "Segoe UI", Math.Max(20, bx - 46 - tx));
                 brandRight = tx + Math.Max(titleW, subW);
             }
-            else if (!subtitle)
-            {
-                // На узкой карточке справа от названия остаются только названия и показатели заряда.
-                brandRight = tx + titleW;
-            }
             else
             {
-                // На узкой вертикальной карточке оставляем самую полезную подсказку — горячую клавишу.
-                string sub = w >= 500 || hint.Length == 0 ? WidgetTheme.HeaderSubtitleWithHint(k.Subtitle, cfg) : hint;
-                // Длинный перевод обрезается многоточием, а не вытесняет часы и заряд.
-                double reserve = (cfg.ShowClock ? clockW + 9 + 9 : 46) + (batteries.Count == 1 ? 63 : 0);
-                double subMax = Math.Max(20, bx - reserve - tx);
-                double subSize = FitSize(p, sub, subMax, small ? 6.9 : 7.7, 6.2, FontWeights.SemiBold, "Segoe UI");
-                double sw = p.DrawText(sub, tx + 0.5, top + (small ? 19.8 : 22.2) + brandShift, subSize,
-                    Painter.Br(A(k.Muted, 225)), FontWeights.SemiBold, "Segoe UI", subMax);
+                // Подпись под названием (дизайн + горячая клавиша) больше не конкурирует с
+                // строкой часов и заряда: та живёт ниже, поэтому подпись показывается всегда,
+                // пока хватает ширины до кнопок, и лишь плавно уменьшается.
+                string full = WidgetTheme.HeaderSubtitleWithHint(k.Subtitle, cfg);
+                string shortSub = Loc.T(k.Subtitle);
+                // Запасной вариант на узком окне: оставляем название дизайна и горячую клавишу,
+                // жертвуя только пояснением «Клик-сквозь». Подсказка не должна исчезать вместе с ним.
+                string withKey = cfg.HotkeysEnabled && cfg.HotkeyClickThrough.Length > 0
+                    ? shortSub + "  ·  " + cfg.HotkeyClickThrough : shortSub;
+                // Часы и заряд живут ниже, на собственной строке, поэтому подпись под названием
+                // не должна упираться в них: ей достаточно не заходить под верхние кнопки.
+                double subMax = bx - 6 - tx;
+                string? drawn = null;
+                double fitFloor = 6.0;
+                if (subMax >= 40)
+                {
+                    foreach (var cand in new[] { full, withKey, shortSub })
+                    {
+                        if (cand.Length > 0 && p.MakeText(cand, 6.0, Painter.Br(Colors.White), FontWeights.SemiBold, "Segoe UI").Width <= subMax)
+                        {
+                            drawn = cand;
+                            break;
+                        }
+                    }
+                    if (drawn == null)
+                    {
+                        // Последний шанс: чуть более мелкий шрифт, но название и горячая клавиша на месте.
+                        fitFloor = 5.4;
+                        foreach (var cand in new[] { withKey, shortSub })
+                        {
+                            if (cand.Length > 0 && p.MakeText(cand, fitFloor, Painter.Br(Colors.White), FontWeights.SemiBold, "Segoe UI").Width <= subMax)
+                            {
+                                drawn = cand;
+                                break;
+                            }
+                        }
+                    }
+                }
+                double sw = 0;
+                if (drawn != null)
+                {
+                    double subSize = FitSize(p, drawn, subMax, small ? 6.9 : 7.7, fitFloor, FontWeights.SemiBold, "Segoe UI");
+                    sw = p.DrawText(drawn, tx + 0.5, top + (small ? 19.8 : 22.2), subSize,
+                        Painter.Br(A(k.Muted, 225)), FontWeights.SemiBold, "Segoe UI", subMax);
+                }
                 brandRight = tx + Math.Max(titleW, sw);
             }
         }
@@ -326,14 +369,15 @@ internal static class StudioDraw
         // В компактной полоске батарея и часы резервируются отдельными обязательными слотами
         // в StudioCompact; здесь остаётся только бренд и кнопки.
         if (compact)
-            return new StudioHeader(toggle, hide, center, top, bs, pad, bottom, top + bs, brandRight);
+            return new StudioHeader(toggle, hide, center, top, bs, pad, bottom, top + bs, brandRight, battery);
 
         // Развёрнутый вид: заряд и часы живут на собственной строке под названием и кнопками.
         // Они больше не конкурируют за место в первой строке и не пропадают при сужении окна.
         bool anyTail = cfg.ShowClock || (cfg.ShowHidBattery && batteries.Count > 0);
         if (!anyTail)
-            return new StudioHeader(toggle, hide, center, top, bs, pad, bottom, top + bs + (small ? 7 : 10), brandRight);
-        double rowTop = top + bs + (small ? 4 : 6);
+            return new StudioHeader(toggle, hide, center, top, bs, pad, bottom,
+                Math.Max(top + bs + (small ? 7 : 10), brandBottom), brandRight);
+        double rowTop = top + bs + (small ? 9 : 6);
         double chipH = 21;
         double cy = rowTop + chipH / 2;
         double tailRight = right;
@@ -382,7 +426,7 @@ internal static class StudioDraw
                 }
             }
         }
-        double contentTop = rowTop + chipH + (small ? 6 : 8);
+        double contentTop = Math.Max(rowTop + chipH + (small ? 6 : 8), brandBottom);
         return new StudioHeader(toggle, hide, center, top, bs, pad, bottom, contentTop, brandRight);
     }
 
@@ -433,4 +477,4 @@ internal static class StudioDraw
     }
 }
 
-internal enum StudioGlyph { Up, Down, Hide, Center }
+internal enum StudioGlyph { Up, Down, Hide, Center, Battery }

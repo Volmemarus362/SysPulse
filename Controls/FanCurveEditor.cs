@@ -1,14 +1,14 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
-using SysPulse.Services.Fans;
+using PulseEye.Services.Fans;
 using Color = System.Windows.Media.Color;
 using Brush = System.Windows.Media.Brush;
 using Pen = System.Windows.Media.Pen;
 using Point = System.Windows.Point;
 using FontWeights = System.Windows.FontWeights;
 
-namespace SysPulse.Controls;
+namespace PulseEye.Controls;
 
 /// <summary>
 /// Интерактивный визуальный редактор кривой вентиляторов (°C → %).

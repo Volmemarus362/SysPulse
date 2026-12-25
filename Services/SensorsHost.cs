@@ -8,9 +8,9 @@ using System.Text;
 using System.Text.Json;
 using LibreHardwareMonitor.Hardware;
 using Microsoft.Win32;
-using SysPulse.Services.Fans;
+using PulseEye.Services.Fans;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Процесс повышенных прав: читает температуры через LibreHardwareMonitor и FPS через PresentMon,
@@ -21,7 +21,7 @@ public static class SensorsHost
     private static readonly object LogSync = new();
 
     /// <summary>Где искать журнал помощника: он работает с правами администратора и пишет в защищённую папку.</summary>
-    public const string LogLocation = @"%ProgramData%\SysPulse\helper.log";
+    public const string LogLocation = @"%ProgramData%\PulseEye\helper.log";
 
     private static readonly Lazy<string?> LogPath = new(ResolveLogPath);
 
@@ -38,9 +38,9 @@ public static class SensorsHost
                 string? adminDir = TrustedPath.EnsureAdminDataDirectory();
                 return adminDir == null ? null : Path.Combine(adminDir, "helper.log");
             }
-            string? overridePath = Environment.GetEnvironmentVariable("SYSPULSE_HELPER_LOG");
+            string? overridePath = Environment.GetEnvironmentVariable("PULSEEYE_HELPER_LOG");
             if (!string.IsNullOrWhiteSpace(overridePath)) return overridePath;
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse");
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PulseEye");
             Directory.CreateDirectory(dir);
             return Path.Combine(dir, "helper.log");
         }
@@ -274,7 +274,7 @@ internal sealed class PayloadWriter
     public PayloadWriter(Stream stream)
     {
         _writer = new StreamWriter(stream, new UTF8Encoding(false), 8192);
-        new Thread(WriteLoop) { IsBackground = true, Name = "SysPulse.PayloadWriter" }.Start();
+        new Thread(WriteLoop) { IsBackground = true, Name = "PulseEye.PayloadWriter" }.Start();
     }
 
     public void Send(SensorPayload payload)

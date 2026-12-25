@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>Which top list to return from <see cref="ProcessSampler.SampleTop"/>.</summary>
 public enum ProcessSort
@@ -63,7 +63,7 @@ public sealed class ProcessSnapshot
 }
 
 /// <summary>
-/// Read-only top-process sampler for SysPulse ("why is CPU at 100% / who ate RAM / VRAM / GPU").
+/// Read-only top-process sampler for PulseEye ("why is CPU at 100% / who ate RAM / VRAM / GPU").
 /// Thread-safe; all public methods take an internal lock, so the UI may poll from a background thread.
 ///
 /// CPU/RAM are sampled on every call with one NtQuerySystemInformation request: it needs no process handles, so
@@ -163,7 +163,7 @@ public sealed class ProcessSampler : IDisposable
         ["nvidiashare"] = "NVIDIA Share",
         ["radeonsoftware"] = "AMD Radeon Software",
         ["presentmon"] = "PresentMon",
-        ["syspulse"] = "SysPulse",
+        ["pulseeye"] = "PulseEye",
         ["notepad"] = "Notepad",
         ["calculator"] = "Calculator",
         ["mspaint"] = "Paint",

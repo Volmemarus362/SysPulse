@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using LibreHardwareMonitor.Hardware;
 
-namespace SysPulse.Services.Fans;
+namespace PulseEye.Services.Fans;
 
 /// <summary>Найденный канал LHM: публичное описание + живые ссылки на датчик/управление.</summary>
 internal sealed class FanChannelBinding
@@ -48,7 +48,7 @@ internal static class FanLhmDiscovery
 
     private static void ScanHardware(IHardware hw, List<FanChannelBinding> list, HashSet<string> seen)
     {
-        // Видеокартой управляет отдельный NVML-канал SysPulse. Не дублируем её здесь:
+        // Видеокартой управляет отдельный NVML-канал PulseEye. Не дублируем её здесь:
         // два независимых писателя в один GPU-вентилятор конфликтуют между собой.
         if (hw.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel) return;
         ISensor[] sensors;

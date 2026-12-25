@@ -1,9 +1,9 @@
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
-using SysPulse;
-using SysPulse.Services;
-using SysPulse.Services.Fans;
+using PulseEye;
+using PulseEye.Services;
+using PulseEye.Services.Fans;
 
 static void Check(bool condition, string name) => T.Check(condition, name);
 
@@ -241,9 +241,9 @@ static void Check(bool condition, string name) => T.Check(condition, name);
 
     using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
     string html = await http.GetStringAsync("http://127.0.0.1:19845/");
-    Check(html.Contains("SysPulse SensorPanel") && html.Contains("/ws"), "WebPanelServer / returns SensorPanel HTML");
+    Check(html.Contains("PulseEye SensorPanel") && html.Contains("/ws"), "WebPanelServer / returns SensorPanel HTML");
     string obs = await http.GetStringAsync("http://127.0.0.1:19845/obs");
-    Check(obs.Contains("SysPulse · OBS Overlay") && obs.Contains("background:transparent"), "WebPanelServer /obs returns transparent OBS overlay");
+    Check(obs.Contains("PulseEye · OBS Overlay") && obs.Contains("background:transparent"), "WebPanelServer /obs returns transparent OBS overlay");
     string api = await http.GetStringAsync("http://127.0.0.1:19845/api/snapshot");
     using var doc = JsonDocument.Parse(api);
     Check(doc.RootElement.GetProperty("gpu").GetProperty("load").GetDouble() == 64.0, "WebPanelServer /api/snapshot serves live JSON");
@@ -257,13 +257,13 @@ static void Check(bool condition, string name) => T.Check(condition, name);
     {
         Check(Loc.Normalize(lang.Id) == lang.Id, $"Loc.Normalize('{lang.Id}') == '{lang.Id}'");
         Loc.SetLanguage(lang.Id);
-        string t1 = Loc.T("Настройки SysPulse");
+        string t1 = Loc.T("Настройки PulseEye");
         string t2 = Loc.T("Загрузка ГП");
         string t3 = Loc.T("Сеть · приём / отдача");
         Check(!string.IsNullOrWhiteSpace(t1) && !string.IsNullOrWhiteSpace(t2) && !string.IsNullOrWhiteSpace(t3),
             $"Loc '{lang.Id}' translates core strings ({t1} / {t2})");
         if (lang.Id != "ru")
-            Check(t1 != "Настройки SysPulse" && t2 != "Загрузка ГП", $"Loc '{lang.Id}' does not fall back to raw Russian");
+            Check(t1 != "Настройки PulseEye" && t2 != "Загрузка ГП", $"Loc '{lang.Id}' does not fall back to raw Russian");
     }
     Loc.SetLanguage("ru");
 }

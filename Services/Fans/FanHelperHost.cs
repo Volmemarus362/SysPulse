@@ -10,7 +10,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 
-namespace SysPulse.Services.Fans;
+namespace PulseEye.Services.Fans;
 
 /// <summary>
 /// Хост канала команд управления вентиляторами внутри повышенного помощника.
@@ -25,7 +25,7 @@ internal sealed class FanHelperHost : IDisposable
 {
     private static readonly LocText OverheatLocked = "перегрев: программное управление заблокировано, вентиляторы в Auto";
     private const int MaxGpuClients = 4;
-    /// <summary>SysPulse подключается к каналу GPU на одну команду; молчащее соединение не должно занимать место.</summary>
+    /// <summary>PulseEye подключается к каналу GPU на одну команду; молчащее соединение не должно занимать место.</summary>
     private static readonly TimeSpan GpuClientIdleLimit = TimeSpan.FromSeconds(5);
 
     private readonly FanHardwareController _controller;
@@ -84,9 +84,9 @@ internal sealed class FanHelperHost : IDisposable
         // пока пользователь явно не применит режим; восстанавливаем только собственные записи.
         _serverTask = Task.Run(ServerLoopAsync);
         _gpuServerTask = Task.Run(GpuServerLoopAsync);
-        _watchdogThread = new Thread(WatchdogLoop) { IsBackground = true, Name = "SysPulse-FanWatchdog" };
+        _watchdogThread = new Thread(WatchdogLoop) { IsBackground = true, Name = "PulseEye-FanWatchdog" };
         _watchdogThread.Start();
-        _gpuWatchdogThread = new Thread(GpuWatchdogLoop) { IsBackground = true, Name = "SysPulse-GpuFanWatchdog" };
+        _gpuWatchdogThread = new Thread(GpuWatchdogLoop) { IsBackground = true, Name = "PulseEye-GpuFanWatchdog" };
         _gpuWatchdogThread.Start();
     }
 
@@ -577,7 +577,7 @@ internal sealed class FanHelperHost : IDisposable
     }
 
     /// <summary>
-    /// Команды принимаются только от самого SysPulse: клиент канала должен быть запущен из того же exe, что и помощник.
+    /// Команды принимаются только от самого PulseEye: клиент канала должен быть запущен из того же exe, что и помощник.
     /// </summary>
     private bool IsOwnClient(NamedPipeServerStream pipe)
     {

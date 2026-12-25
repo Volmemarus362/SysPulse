@@ -3,7 +3,7 @@ using System.Management;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Показания GPU без прав администратора через Windows WMI + PDH (PdhAddEnglishCounterW —

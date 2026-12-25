@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 
-namespace SysPulse.Themes;
+namespace PulseEye.Themes;
 
 public static class ThemeRegistry
 {
@@ -21,7 +21,7 @@ public static class ThemeRegistry
             Text = Painter.Col(248, 250, 252), Muted = Painter.Col(148, 163, 184), Dim = Painter.Col(100, 116, 139),
             Good = Painter.Col(52, 211, 153), Warn = Painter.Col(251, 191, 36), Bad = Painter.Col(248, 113, 113),
             Radius = 19, CardRadius = 14, NumFont = "Bahnschrift",
-            HeaderTitle = "SysPulse", HeaderSubtitle = "СИСТЕМНЫЙ ПУЛЬС",
+            HeaderTitle = "PulseEye", HeaderSubtitle = "СИСТЕМНЫЙ ПУЛЬС",
         }),
         new StudioCardTheme(new ThemeSpec
         {
@@ -36,7 +36,7 @@ public static class ThemeRegistry
             Text = Painter.Col(248, 250, 252), Muted = Painter.Col(148, 163, 184), Dim = Painter.Col(100, 116, 139),
             Good = Painter.Col(52, 211, 153), Warn = Painter.Col(251, 191, 36), Bad = Painter.Col(248, 113, 113),
             Radius = 17, CardRadius = 12, NumFont = "Bahnschrift",
-            HeaderTitle = "SysPulse", HeaderSubtitle = "OBSIDIAN · SYSTEM PULSE",
+            HeaderTitle = "PulseEye", HeaderSubtitle = "OBSIDIAN · SYSTEM PULSE",
         }),
         new StudioCardTheme(new ThemeSpec
         {
@@ -51,7 +51,7 @@ public static class ThemeRegistry
             Text = Painter.Col(253, 244, 255), Muted = Painter.Col(196, 181, 253), Dim = Painter.Col(124, 107, 168),
             Good = Painter.Col(52, 211, 153), Warn = Painter.Col(250, 204, 21), Bad = Painter.Col(251, 113, 133),
             Radius = 16, CardRadius = 9, BodyFont = "Consolas", NumFont = "Consolas", NumWeight = FontWeights.Bold, LabelWeight = FontWeights.Bold,
-            HeaderTitle = "SysPulse", HeaderSubtitle = "REALTIME TELEMETRY",
+            HeaderTitle = "PulseEye", HeaderSubtitle = "NEON",
         }),
         new StudioCardTheme(new ThemeSpec
         {
@@ -66,7 +66,7 @@ public static class ThemeRegistry
             Text = Painter.Col(28, 25, 23), Muted = Painter.Col(100, 116, 139), Dim = Painter.Col(148, 163, 184),
             Good = Painter.Col(22, 163, 74), Warn = Painter.Col(217, 119, 6), Bad = Painter.Col(220, 38, 38),
             Radius = 20, CardRadius = 15, NumFont = "Bahnschrift",
-            HeaderTitle = "SysPulse", HeaderSubtitle = "СИСТЕМНЫЙ МОНИТОР",
+            HeaderTitle = "PulseEye", HeaderSubtitle = "СИСТЕМНЫЙ МОНИТОР",
         }),
         new StudioCardTheme(new ThemeSpec
         {
@@ -81,7 +81,7 @@ public static class ThemeRegistry
             Text = Painter.Col(240, 249, 255), Muted = Painter.Col(148, 180, 205), Dim = Painter.Col(91, 122, 148),
             Good = Painter.Col(52, 211, 153), Warn = Painter.Col(251, 191, 36), Bad = Painter.Col(248, 113, 113),
             Radius = 20, CardRadius = 15, NumFont = "Bahnschrift",
-            HeaderTitle = "SysPulse", HeaderSubtitle = "MIDNIGHT · TELEMETRY SUITE",
+            HeaderTitle = "PulseEye", HeaderSubtitle = "MIDNIGHT",
         }),
         new StudioCardTheme(new ThemeSpec
         {
@@ -96,7 +96,7 @@ public static class ThemeRegistry
             Text = Painter.Col(255, 244, 235), Muted = Painter.Col(222, 178, 154), Dim = Painter.Col(158, 114, 98),
             Good = Painter.Col(110, 231, 183), Warn = Painter.Col(253, 224, 71), Bad = Painter.Col(251, 113, 133),
             Radius = 19, CardRadius = 14, NumFont = "Bahnschrift",
-            HeaderTitle = "SysPulse", HeaderSubtitle = "EMBER \u00B7 TELEMETRY SUITE",
+            HeaderTitle = "PulseEye", HeaderSubtitle = "EMBER",
         }),
     };
 
@@ -107,19 +107,19 @@ public static class ThemeRegistry
         new StudioHorizonTheme(HorizonTheme.ObsidianPalette),
         new StudioHorizonTheme(HorizonTheme.EmberPalette),
         new StudioHorizonTheme(new HorizonPalette(
-            "horizon-graphite", "Graphite", "Тёмный графит · неоновый циан", "GRAPHITE · DARK TELEMETRY",
+            "horizon-graphite", "Graphite", "Тёмный графит · неоновый циан", "GRAPHITE",
             Painter.Col(20,25,35), Painter.Col(7,10,16), Painter.Col(248,250,252), Painter.Col(148,163,184), Painter.Col(100,116,139),
             Painter.Col(45,212,191), Painter.Col(56,189,248), Painter.Col(129,140,248), Painter.Col(244,114,182), Painter.Col(251,191,36),
             Painter.Col(12,18,28,248), Painter.Col(56,189,248), Painter.Col(129,140,248),
             Painter.Col(120,200,240,48), Painter.Col(120,200,240,34), Painter.Col(210,233,255,90), Painter.Col(166,198,226))),
         new StudioHorizonTheme(new HorizonPalette(
-            "horizon-neon", "Neon", "Киберпанк · фиолет и розовый неон", "NEON · AFTERGLOW TELEMETRY",
+            "horizon-neon", "Neon", "Киберпанк · фиолет и розовый неон", "NEON",
             Painter.Col(24,11,46), Painter.Col(6,4,15), Painter.Col(253,244,255), Painter.Col(196,181,253), Painter.Col(124,107,168),
             Painter.Col(255,79,216), Painter.Col(34,211,238), Painter.Col(192,132,252), Painter.Col(244,114,182), Painter.Col(250,204,21),
             Painter.Col(18,8,34,248), Painter.Col(255,79,216), Painter.Col(34,211,238),
             Painter.Col(192,132,252,96), Painter.Col(244,114,182,48), Painter.Col(255,220,252,92), Painter.Col(220,200,255))),
         new StudioHorizonTheme(new HorizonPalette(
-            "horizon-midnight", "Midnight Pro", "Глубокий синий · платина и лёд", "MIDNIGHT · TELEMETRY SUITE",
+            "horizon-midnight", "Midnight Pro", "Глубокий синий · платина и лёд", "MIDNIGHT",
             Painter.Col(10,22,40), Painter.Col(3,8,18), Painter.Col(240,249,255), Painter.Col(148,180,205), Painter.Col(91,122,148),
             Painter.Col(34,211,238), Painter.Col(96,165,250), Painter.Col(129,140,248), Painter.Col(103,232,249), Painter.Col(251,191,36),
             Painter.Col(5,14,28,248), Painter.Col(34,211,238), Painter.Col(96,165,250),

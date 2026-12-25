@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace SysPulse.Services.Fans;
+namespace PulseEye.Services.Fans;
 
 /// <summary>Точка кривой «температура → целевой процент вентилятора».</summary>
 public readonly record struct FanCurvePoint(double TempC, double Percent);

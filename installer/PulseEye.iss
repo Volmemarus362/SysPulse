@@ -1,12 +1,12 @@
-; Inno Setup 6 — установщик SysPulse для Windows 10/11 x64.
-; Сборка: ISCC.exe /DMyAppVersion=3.1.7 installer\SysPulse.iss (публикация должна уже лежать в publish\)
+; Inno Setup 6 — установщик PulseEye для Windows 10/11 x64.
+; Сборка: ISCC.exe /DMyAppVersion=4.0.0 installer\PulseEye.iss (публикация должна уже лежать в publish\)
 #ifndef MyAppVersion
-#define MyAppVersion "3.1.7"
+#define MyAppVersion "4.0.0"
 #endif
-#define MyAppName "SysPulse"
-#define MyAppExeName "SysPulse.exe"
-#define MyAppPublisher "SysPulse"
-#define MyAppURL "https://github.com/Volmemarus362/SysPulse"
+#define MyAppName "PulseEye"
+#define MyAppExeName "PulseEye.exe"
+#define MyAppPublisher "PulseEye"
+#define MyAppURL "https://github.com/Volmemarus362/PulseEye"
 
 [Setup]
 AppId={{4F8E1D42-7B19-4C0D-9A5E-2E6B8F31C7D4}
@@ -19,13 +19,13 @@ AppSupportURL={#MyAppURL}/issues
 AppUpdatesURL={#MyAppURL}/releases
 VersionInfoVersion={#MyAppVersion}.0
 VersionInfoCompany={#MyAppPublisher}
-VersionInfoDescription=SysPulse — системный монитор и центр управления
+VersionInfoDescription=PulseEye — системный монитор и центр управления
 VersionInfoProductName={#MyAppName}
 VersionInfoProductVersion={#MyAppVersion}
 VersionInfoCopyright=MIT License
 ; {autopf} — Program Files при установке для всех и %LOCALAPPDATA%\Programs при установке только для себя.
-DefaultDirName={autopf}\SysPulse
-DefaultGroupName=SysPulse
+DefaultDirName={autopf}\PulseEye
+DefaultGroupName=PulseEye
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
 AllowNoIcons=yes
@@ -35,7 +35,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 OutputDir=..\dist
-OutputBaseFilename=SysPulse-Setup-{#MyAppVersion}
+OutputBaseFilename=PulseEye-Setup-{#MyAppVersion}
 SetupIconFile=..\Resources\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} {#MyAppVersion}
@@ -54,14 +54,14 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-russian.AutostartTask=Запускать SysPulse вместе с Windows
-english.AutostartTask=Start SysPulse with Windows
+russian.AutostartTask=Запускать PulseEye вместе с Windows
+english.AutostartTask=Start PulseEye with Windows
 russian.AutostartGroup=Автозапуск:
 english.AutostartGroup=Startup:
-russian.CloseToUninstall=SysPulse сейчас работает. Закрыть его и продолжить удаление?
-english.CloseToUninstall=SysPulse is running. Close it and continue uninstalling?
-russian.StillRunning=SysPulse не закрылся. Выйдите из него через значок в области уведомлений и нажмите «Повтор».
-english.StillRunning=SysPulse is still running. Exit it from the notification area icon, then click Retry.
+russian.CloseToUninstall=PulseEye сейчас работает. Закрыть его и продолжить удаление?
+english.CloseToUninstall=PulseEye is running. Close it and continue uninstalling?
+russian.StillRunning=PulseEye не закрылся. Выйдите из него через значок в области уведомлений и нажмите «Повтор».
+english.StillRunning=PulseEye is still running. Exit it from the notification area icon, then click Retry.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
@@ -71,27 +71,27 @@ Name: "autostart"; Description: "{cm:AutostartTask}"; GroupDescription: "{cm:Aut
 Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\SysPulse"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"
-Name: "{group}\{cm:UninstallProgram,SysPulse}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\SysPulse"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{group}\PulseEye"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{group}\{cm:UninstallProgram,PulseEye}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\PulseEye"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--enable-autostart"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,SysPulse}"; Tasks: autostart; Flags: nowait postinstall skipifsilent
-Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,SysPulse}"; Tasks: not autostart; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--enable-autostart"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,PulseEye}"; Tasks: autostart; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,PulseEye}"; Tasks: not autostart; Flags: nowait postinstall skipifsilent
 ; Обновление из самой программы: вернуть её на экран, не меняя выбранный пользователем автозапуск.
 Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: IsSilentUpdate
 
 [UninstallRun]
 ; Задача тихого запуска бывает только у копии в Program Files, поэтому прав удаления хватает.
-Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""SysPulseSensorHelper"""; Flags: runhidden; RunOnceId: "RemoveSysPulseHelperTask"; Check: IsAdminInstallMode
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""PulseEyeSensorHelper"""; Flags: runhidden; RunOnceId: "RemovePulseEyeHelperTask"; Check: IsAdminInstallMode
 
 [Code]
 const
-  AppMutexName = 'Local\SysPulse.SingleInstance';
+  AppMutexName = 'Local\PulseEye.SingleInstance';
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   ApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\';
 
-{ /UPDATE=1 передаёт SysPulse 3.0 и новее, /RUN — версия 2.4.0. }
+{ /UPDATE=1 передаёт PulseEye 3.0 и новее, /RUN — версия 2.4.0. }
 function IsSilentUpdate: Boolean;
 var
   I: Integer;
@@ -196,11 +196,11 @@ var
 begin
   if CurUninstallStep <> usPostUninstall then
     Exit;
-  if RegQueryStringValue(HKEY_CURRENT_USER, RunKey, 'SysPulse', Value) and IsOurPath(Value) then
+  if RegQueryStringValue(HKEY_CURRENT_USER, RunKey, 'PulseEye', Value) and IsOurPath(Value) then
   begin
-    RegDeleteValue(HKEY_CURRENT_USER, RunKey, 'SysPulse');
-    RegDeleteValue(HKEY_CURRENT_USER, ApprovedKey + 'Run', 'SysPulse');
+    RegDeleteValue(HKEY_CURRENT_USER, RunKey, 'PulseEye');
+    RegDeleteValue(HKEY_CURRENT_USER, ApprovedKey + 'Run', 'PulseEye');
   end;
-  RemoveOurShortcut(ExpandConstant('{userstartup}\SysPulse.lnk'));
-  RemoveOurShortcut(ExpandConstant('{userdesktop}\SysPulse.lnk'));
+  RemoveOurShortcut(ExpandConstant('{userstartup}\PulseEye.lnk'));
+  RemoveOurShortcut(ExpandConstant('{userdesktop}\PulseEye.lnk'));
 end;

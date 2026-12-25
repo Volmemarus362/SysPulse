@@ -8,7 +8,7 @@ using Point = System.Windows.Point;
 using FontWeight = System.Windows.FontWeight;
 using FontWeights = System.Windows.FontWeights;
 
-namespace SysPulse.Themes;
+namespace PulseEye.Themes;
 
 /// <summary>Палитра горизонтального пульта со стрелками.</summary>
 public sealed record HorizonPalette(
@@ -48,21 +48,21 @@ public sealed class HorizonTheme : WidgetTheme
     private readonly string _id, _name, _description, _subtitle;
 
     public static readonly HorizonPalette AzurePalette = new(
-        "horizon", "Horizon", "Горизонтальный пульт · шкалы со стрелками", "HORIZON · ANALOG TELEMETRY",
+        "horizon", "Horizon", "Горизонтальный пульт · шкалы со стрелками", "HORIZON · ANALOG",
         Painter.Col(11, 22, 42), Painter.Col(4, 9, 20), Painter.Col(241, 246, 252), Painter.Col(159, 181, 212), Painter.Col(100, 124, 158),
         Painter.Col(45, 212, 191), Painter.Col(56, 189, 248), Painter.Col(167, 139, 250), Painter.Col(244, 114, 182), Painter.Col(251, 191, 36),
         Painter.Col(8, 18, 33, 245), Painter.Col(34, 211, 238), Painter.Col(99, 102, 241),
         Painter.Col(166, 202, 255, 52), Painter.Col(166, 204, 255, 34), Painter.Col(210, 233, 255, 92), Painter.Col(174, 198, 226));
 
     public static readonly HorizonPalette ObsidianPalette = new(
-        "horizon-obsidian", "Obsidian", "Горизонтальный · холодное серебро", "OBSIDIAN · STEEL TELEMETRY",
+        "horizon-obsidian", "Obsidian", "Горизонтальный · холодное серебро", "OBSIDIAN · STEEL",
         Painter.Col(14, 16, 21), Painter.Col(3, 4, 7), Painter.Col(241, 245, 249), Painter.Col(148, 163, 184), Painter.Col(100, 116, 139),
         Painter.Col(125, 211, 252), Painter.Col(186, 200, 216), Painter.Col(203, 213, 225), Painter.Col(148, 163, 184), Painter.Col(226, 232, 240),
         Painter.Col(8, 10, 14, 245), Painter.Col(203, 213, 225), Painter.Col(71, 85, 105),
         Painter.Col(148, 163, 184, 64), Painter.Col(148, 163, 184, 34), Painter.Col(226, 232, 240, 86), Painter.Col(178, 195, 216));
 
     public static readonly HorizonPalette EmberPalette = new(
-        "horizon-ember", "Ember", "Горизонтальный · закатный янтарь", "EMBER · WARM ANALOG TELEMETRY",
+        "horizon-ember", "Ember", "Горизонтальный · закатный янтарь", "EMBER · WARM ANALOG",
         Painter.Col(35, 17, 19), Painter.Col(13, 6, 9), Painter.Col(255, 243, 232), Painter.Col(226, 178, 152), Painter.Col(160, 117, 99),
         Painter.Col(251, 146, 60), Painter.Col(251, 191, 36), Painter.Col(244, 114, 182), Painter.Col(251, 113, 133), Painter.Col(253, 224, 71),
         Painter.Col(26, 12, 14, 245), Painter.Col(251, 146, 60), Painter.Col(190, 24, 93),
@@ -510,25 +510,10 @@ public sealed class HorizonTheme : WidgetTheme
         }
         showSubtitle = x + 37.5 + subProbe.Width <= subRight;
 
-        var logo = new LinearGradientBrush(LogoA, LogoB, 45);
-        logo.Freeze();
-        p.RoundRect(logo, null, 0, x, y + 2, 28, 28, 9);
-        var pen = new Pen(Painter.Br(Painter.Col(255, 255, 255)), 2.1) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-        pen.Freeze();
-        var geo = new StreamGeometry();
-        using (var g = geo.Open())
-        {
-            g.BeginFigure(new Point(x + 6, y + 16), false, false);
-            g.PolyLineTo(new[]
-            {
-                new Point(x + 10.5, y + 16), new Point(x + 13, y + 9.5), new Point(x + 16.5, y + 21.5),
-                new Point(x + 19.5, y + 6.5), new Point(x + 22, y + 16), new Point(x + 25.5, y + 16),
-            }, true, true);
-        }
-        geo.Freeze();
-        p.Dc.DrawGeometry(null, pen, geo);
+        // Знак бренда «Янтарный пульс» — тот же рисунок, что в иконке приложения.
+        BrandMark.Draw(p, x, y + 2, 28);
 
-        p.DrawText("SysPulse", x + 37, y, 16, Painter.Br(Ink), FontWeights.SemiBold, "Segoe UI");
+        p.DrawText("PulseEye", x + 37, y, 16, Painter.Br(Ink), FontWeights.SemiBold, "Segoe UI");
         if (showSubtitle)
             p.DrawText(shownSub, x + 37.5, y + 21, 7.8, subBrush, FontWeights.SemiBold, "Segoe UI");
         if (showTime)

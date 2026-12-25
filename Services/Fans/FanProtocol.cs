@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace SysPulse.Services.Fans;
+namespace PulseEye.Services.Fans;
 
 /// <summary>
 /// Константы и DTO канала команд управления вентиляторами (main → повышенный помощник).
@@ -16,10 +16,10 @@ namespace SysPulse.Services.Fans;
 public static class FanProtocol
 {
     /// <summary>Имя локального именованного канала команд (создаёт повышенный помощник).</summary>
-    public const string ControlPipeName = "SysPulse.Fans.Control.v1";
+    public const string ControlPipeName = "PulseEye.Fans.Control.v1";
 
     /// <summary>Отдельный канал команд GPU (NVML Power Limit / GPU Fan), не конкурирующий с LHM-сессией.</summary>
-    public const string GpuControlPipeName = "SysPulse.Gpu.Control.v1";
+    public const string GpuControlPipeName = "PulseEye.Gpu.Control.v1";
 
     public const int Version = 1;
 
@@ -104,7 +104,7 @@ public sealed class FanCommandResponse
 /// <summary>
 /// Строгий разбор запроса на стороне помощника: только известные команды и поля,
 /// без дублей, без лишних/null-полей, проценты — конечные числа 0..100, каналы — короткие идентификаторы.
-/// Пояснения об ошибках — технические, на английском: из интерфейса SysPulse такие запросы не возникают.
+/// Пояснения об ошибках — технические, на английском: из интерфейса PulseEye такие запросы не возникают.
 /// </summary>
 internal static class FanCommandParser
 {

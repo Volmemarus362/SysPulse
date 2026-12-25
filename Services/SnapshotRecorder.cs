@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>Раскладывает очередной снимок датчиков по журналу истории и разбору игровых сессий.</summary>
 public sealed class SnapshotRecorder

@@ -2,16 +2,16 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
-/// Разрешает входящие подключения к веб-панели только для процесса SysPulse и только на выбранный TCP-порт.
+/// Разрешает входящие подключения к веб-панели только для процесса PulseEye и только на выбранный TCP-порт.
 /// Без правила брандмауэра Windows (особенно в профиле «Общедоступная сеть») телефон бесконечно ждёт ответа.
 /// Чтение правила работает без прав администратора; добавление — одноразовый запрос UAC.
 /// </summary>
 public static class LanFirewallService
 {
-    public static string RuleName(int port) => "SysPulse Web Panel TCP " + port;
+    public static string RuleName(int port) => "PulseEye Web Panel TCP " + port;
 
     private static string NetshPath
     {

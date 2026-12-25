@@ -5,7 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace SysPulse.Services.Fans;
+namespace PulseEye.Services.Fans;
 
 /// <summary>Настройки сервиса управления вентиляторами (задаются из кода/UI, без правки UI-файлов).</summary>
 public sealed class FanControlOptions

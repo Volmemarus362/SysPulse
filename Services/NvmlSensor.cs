@@ -2,7 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Показания одного GPU, полученные через NVML. Недоступные поля равны 0 (проценты вентиляторов по умолчанию 0..100).

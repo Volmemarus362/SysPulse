@@ -1,10 +1,10 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  Собирает автономный релиз SysPulse для Windows x64 и готовит архив с контрольной суммой.
+  Собирает автономный релиз PulseEye для Windows x64 и готовит архив с контрольной суммой.
 .DESCRIPTION
-  Публикует self-contained сборку, кладёт рядом документацию, упаковывает publish в dist\SysPulse-<version>-win-x64.zip,
-  собирает установщик Inno Setup dist\SysPulse-Setup-<version>.exe и записывает контрольные суммы обоих файлов.
+  Публикует self-contained сборку, кладёт рядом документацию, упаковывает publish в dist\PulseEye-<version>-win-x64.zip,
+  собирает установщик Inno Setup dist\PulseEye-Setup-<version>.exe и записывает контрольные суммы обоих файлов.
 #>
 [CmdletBinding()]
 param(
@@ -15,9 +15,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$project = Join-Path $repo 'SysPulse.csproj'
+$project = Join-Path $repo 'PulseEye.csproj'
 $version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version | Select-Object -First 1
-if (-not $version) { throw 'Не удалось прочитать Version из SysPulse.csproj' }
+if (-not $version) { throw 'Не удалось прочитать Version из PulseEye.csproj' }
 
 if (-not $DotnetPath) {
     $candidate = Join-Path $env:USERPROFILE '.dotnet\dotnet.exe'
@@ -41,7 +41,7 @@ if (Test-Path -LiteralPath $publish) { Remove-Item -LiteralPath $publish -Recurs
 New-Item -ItemType Directory -Path $publish -Force | Out-Null
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 
-Write-Host "SysPulse ${version}: публикация self-contained win-x64..."
+Write-Host "PulseEye ${version}: публикация self-contained win-x64..."
 & $DotnetPath publish $project -c $Configuration -r win-x64 --self-contained true `
     -p:PublishReadyToRun=true -p:DebugType=none -p:DebugSymbols=false -o $publish -v q -nologo
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish завершился с кодом $LASTEXITCODE" }
@@ -52,14 +52,14 @@ foreach ($doc in @('README.md','CHANGELOG.md','PRIVACY.md','SECURITY.md','THIRD-
 }
 if (Test-Path -LiteralPath (Join-Path $repo 'LICENSE')) { Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $publish -Force }
 
-$exe = Join-Path $publish 'SysPulse.exe'
-if (-not (Test-Path -LiteralPath $exe)) { throw 'В публикации отсутствует SysPulse.exe' }
+$exe = Join-Path $publish 'PulseEye.exe'
+if (-not (Test-Path -LiteralPath $exe)) { throw 'В публикации отсутствует PulseEye.exe' }
 $info = (Get-Item -LiteralPath $exe).VersionInfo
 if ($info.ProductVersion -and -not $info.ProductVersion.StartsWith($version)) {
     throw "Версия опубликованного EXE ($($info.ProductVersion)) не совпадает с $version"
 }
 
-$folderName = "SysPulse-$version-win-x64"
+$folderName = "PulseEye-$version-win-x64"
 $stagingRoot = Join-Path $dist '_staging'
 if (Test-Path -LiteralPath $stagingRoot) { Remove-Item -LiteralPath $stagingRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $stagingRoot -Force | Out-Null
@@ -108,11 +108,11 @@ if (-not $IsccPath -or -not (Test-Path -LiteralPath $IsccPath -PathType Leaf)) {
     throw 'Не найден компилятор Inno Setup (ISCC.exe). Установите Inno Setup 6 или передайте -IsccPath.'
 }
 
-$iss = Join-Path $repo 'installer\SysPulse.iss'
-Write-Host "SysPulse ${version}: сборка установщика Inno Setup..."
+$iss = Join-Path $repo 'installer\PulseEye.iss'
+Write-Host "PulseEye ${version}: сборка установщика Inno Setup..."
 & $IsccPath "/DMyAppVersion=$version" $iss
 if ($LASTEXITCODE -ne 0) { throw "ISCC завершился с кодом $LASTEXITCODE" }
-$setupName = "SysPulse-Setup-$version.exe"
+$setupName = "PulseEye-Setup-$version.exe"
 $setup = Join-Path $dist $setupName
 if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Установщик не найден: $setup" }
 $setupInfo = (Get-Item -LiteralPath $setup).VersionInfo

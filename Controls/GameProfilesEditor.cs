@@ -2,10 +2,10 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using SysPulse.Services;
+using PulseEye.Services;
 using Button = System.Windows.Controls.Button;
 
-namespace SysPulse.Controls;
+namespace PulseEye.Controls;
 
 /// <summary>
 /// Редактор профилей отдельных игр для Центра управления: форма и список сохранённых профилей.

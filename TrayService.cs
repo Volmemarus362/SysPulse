@@ -1,9 +1,9 @@
 using System.Drawing;
 using System.IO;
-using SysPulse.Services;
+using PulseEye.Services;
 using WinForms = System.Windows.Forms;
 
-namespace SysPulse;
+namespace PulseEye;
 
 /// <summary>Значок в системном трее и его контекстное меню.</summary>
 public sealed class TrayService : IDisposable
@@ -73,7 +73,7 @@ public sealed class TrayService : IDisposable
         _icon = new WinForms.NotifyIcon
         {
             Icon = _appIcon,
-            Text = "SysPulse — системный монитор",
+            Text = "PulseEye — системный монитор",
             Visible = false,
             ContextMenuStrip = _menu,
         };
@@ -109,7 +109,7 @@ public sealed class TrayService : IDisposable
         {
             try
             {
-                _icon.ShowBalloonTip(3500, Loc.T("SysPulse запущен"),
+                _icon.ShowBalloonTip(3500, Loc.T("PulseEye запущен"),
                     settings.HotkeysEnabled
                         ? Loc.Format("Настройки — {0} или правый клик по виджету.", settings.HotkeySettings)
                         : Loc.T("Настройки — правый клик по виджету."),
@@ -133,7 +133,7 @@ public sealed class TrayService : IDisposable
         _shortcutItem.Text = Loc.T("Создать ярлык на рабочем столе");
         _centerItem.Text = Loc.T("Центр управления…");
         _exitItem.Text = Loc.T("Выход");
-        SetTooltip(Loc.T("SysPulse — системный монитор"));
+        SetTooltip(Loc.T("PulseEye — системный монитор"));
         _clickThroughItem.Checked = settings.ClickThrough;
         _autoStartItem.Checked = settings.AutoStart;
     }
@@ -168,7 +168,7 @@ public sealed class TrayService : IDisposable
                 accent = s.GpuTemp >= 82 ? Color.FromArgb(248, 113, 113) : s.GpuTemp >= 68 ? Color.FromArgb(245, 158, 11) : Color.FromArgb(45, 212, 191);
             }
             else { text = "—"; accent = Color.FromArgb(100, 116, 139); }
-            tip = $"SysPulse · GPU {text}";
+            tip = $"PulseEye · GPU {text}";
         }
         else if (mode == "cpu_temp")
         {
@@ -178,13 +178,13 @@ public sealed class TrayService : IDisposable
                 accent = c >= 85 ? Color.FromArgb(248, 113, 113) : c >= 72 ? Color.FromArgb(245, 158, 11) : Color.FromArgb(56, 189, 248);
             }
             else { text = "—"; accent = Color.FromArgb(100, 116, 139); }
-            tip = $"SysPulse · CPU {text}";
+            tip = $"PulseEye · CPU {text}";
         }
         else if (mode == "ram")
         {
             text = Fmt.N(Math.Round(s.RamLoadPercent)) + "%";
             accent = s.RamLoadPercent >= 90 ? Color.FromArgb(248, 113, 113) : Color.FromArgb(129, 140, 248);
-            tip = $"SysPulse · RAM {text}";
+            tip = $"PulseEye · RAM {text}";
         }
         else
         {
@@ -192,7 +192,7 @@ public sealed class TrayService : IDisposable
             _lastIconKey = "default";
             _icon.Icon = _appIcon;
             _metricIcon?.Dispose(); _metricIcon = null;
-            SetTooltip(Loc.T("SysPulse — системный монитор"));
+            SetTooltip(Loc.T("PulseEye — системный монитор"));
             return;
         }
         string key = mode + "|" + text + "|" + accent.ToArgb();

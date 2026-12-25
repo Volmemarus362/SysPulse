@@ -5,7 +5,7 @@ using System.Windows.Media;
 using Color = System.Windows.Media.Color;
 using Point = System.Windows.Point;
 
-namespace SysPulse.Controls;
+namespace PulseEye.Controls;
 
 /// <summary>
 /// Крошечная закладка-язычок на верхней кромке монитора. Появляется, когда основное окно

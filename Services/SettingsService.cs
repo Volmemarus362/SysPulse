@@ -3,19 +3,25 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.IO;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Хранит настройки рядом с пользователем. Если основной каталог недоступен для записи
 /// (ограниченные права, песочница, портативный запуск), сохраняет в следующий доступный:
-/// %APPDATA%\SysPulse → %LOCALAPPDATA%\SysPulse → <папка с exe>\data.
+/// %APPDATA%\PulseEye → %LOCALAPPDATA%\PulseEye → <папка с exe>\data.
 /// При загрузке выбирает самый свежий профиль по собственному штампу SavedAtUtc (у старых
 /// файлов — по времени изменения), поэтому настройки не теряются между запусками и не
 /// перекрываются старым файлом в Roaming.
+/// Профиль прежнего имени приложения (SysPulse) читается только как запасной вариант, если
+/// профиля PulseEye ещё нет, и при первом запуске переносится в %APPDATA%\PulseEye.
 /// </summary>
 public sealed class SettingsService
 {
     private const string FileName = "settings.json";
+    // Имена каталогов и системных объектов прежнего бренда. Это исторические данные для миграции,
+    // а не текущие имена приложения, поэтому они намеренно не заменяются на PulseEye.
+    private const string LegacyFolderName = "SysPulse";
+    private static readonly string[] LegacyDataFiles = { "session-reports.json", "power-plan.restore", "gpu-power-limit.restore" };
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -28,6 +34,7 @@ public sealed class SettingsService
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private readonly List<string> _directories = new();
+    private readonly List<string> _legacyDirectories = new();
 
     /// <summary>Основной каталог настроек (для совместимости и диагностики).</summary>
     public string DirectoryPath => _directories[0];
@@ -47,23 +54,33 @@ public sealed class SettingsService
     private string? _loadedDirectory;
 
     internal SettingsService(IEnumerable<string> directories)
+        : this(directories, Array.Empty<string>())
+    {
+    }
+
+    // Для тестов: явные каталоги текущего профиля и каталоги прежнего имени (только для чтения).
+    internal SettingsService(IEnumerable<string> directories, IEnumerable<string> legacyDirectories)
     {
         foreach (string directory in directories) AddCandidate(directory);
+        foreach (string directory in legacyDirectories) AddLegacy(directory);
     }
 
     public SettingsService()
     {
-        // SYSPULSE_DATA_DIR — изолированный профиль (портативный режим и автотесты).
+        // PULSEEYE_DATA_DIR — изолированный профиль (портативный режим и автотесты).
         // Он намеренно исключительный: тестовый экземпляр не трогает основные настройки.
-        string? customDir = Environment.GetEnvironmentVariable("SYSPULSE_DATA_DIR");
+        string? customDir = Environment.GetEnvironmentVariable("PULSEEYE_DATA_DIR");
         if (!string.IsNullOrWhiteSpace(customDir))
         {
             AddCandidate(Path.GetFullPath(customDir));
             return;
         }
-        AddCandidate(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SysPulse"));
-        AddCandidate(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse"));
+        AddCandidate(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PulseEye"));
+        AddCandidate(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PulseEye"));
         AddCandidate(Path.Combine(AppContext.BaseDirectory, "data"));
+        // Профиль прежнего имени приложения: читаем, только если профиля PulseEye ещё нет.
+        AddLegacy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), LegacyFolderName));
+        AddLegacy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), LegacyFolderName));
     }
 
     private void AddCandidate(string? directory)
@@ -77,7 +94,19 @@ public sealed class SettingsService
         catch { }
     }
 
-    public bool HasAnySavedSettings => _directories.Any(d => File.Exists(Path.Combine(d, FileName)));
+    private void AddLegacy(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory)) return;
+        try
+        {
+            string full = Path.GetFullPath(directory);
+            if (!_directories.Contains(full, StringComparer.OrdinalIgnoreCase) && !_legacyDirectories.Contains(full, StringComparer.OrdinalIgnoreCase))
+                _legacyDirectories.Add(full);
+        }
+        catch { }
+    }
+
+    public bool HasAnySavedSettings => _directories.Concat(_legacyDirectories).Any(d => File.Exists(Path.Combine(d, FileName)));
 
     public AppSettings Load()
     {
@@ -87,10 +116,29 @@ public sealed class SettingsService
         _unreadPath = null;
         _loadedDirectory = null;
 
+        // Сначала ищем профиль текущего имени, и только если его нет вовсе — профиль SysPulse,
+        // оставшийся от прежней версии. Старый каталог никогда не перекрывает новый профиль:
+        // даже если файл PulseEye старше, он принадлежит действующей версии и важнее.
+        return LoadFrom(_directories) ?? LoadFrom(_legacyDirectories) ?? Defaults();
+    }
+
+    private static AppSettings Defaults()
+    {
+        var defaults = new AppSettings();
+        defaults.Normalize();
+        return defaults;
+    }
+
+    // Возвращает null, только если в этих каталогах нет ни одного settings.json (тогда можно
+    // пробовать следующий набор каталогов). Если файлы есть, но ни один не прочитался, это
+    // проблема профиля: возвращаем запасные значения с сообщением, а не подсовываем чужой старый профиль.
+    private AppSettings? LoadFrom(List<string> directories)
+    {
+        if (directories.Count == 0) return null;
         // Читаем все существующие файлы. Повреждённый или недоступный пропускаем, а не
         // сбрасываем настройки сразу: если рядом есть читаемый профиль, работаем с ним.
         var candidates = new List<(string Path, DateTime Modified)>();
-        foreach (var dir in _directories)
+        foreach (var dir in directories)
         {
             string path = Path.Combine(dir, FileName);
             try
@@ -99,6 +147,7 @@ public sealed class SettingsService
             }
             catch (Exception ex) { LastError = ex.Message; }
         }
+        if (candidates.Count == 0) return null;
 
         // Свежесть определяем по собственному штампу профиля SavedAtUtc. Время изменения файла
         // ненадёжно: копирование, синхронизация и переустановка его меняют, и после перезагрузки
@@ -137,9 +186,7 @@ public sealed class SettingsService
                     LoadProblem = new LocText("Файл настроек сейчас недоступен, загружены запасные значения: {0}", bad.Error.Message);
                 }
             }
-            var defaults = new AppSettings();
-            defaults.Normalize();
-            return defaults;
+            return Defaults();
         }
 
         // OrderByDescending устойчив: при равных штампах побеждает каталог, стоящий раньше
@@ -148,6 +195,7 @@ public sealed class SettingsService
         LoadedFromPath = best.Path;
         _loadedDirectory = Path.GetDirectoryName(best.Path);
         Diag($"загружен профиль {best.Path} (штамп {best.Stamp:O}, файл изменён {best.Modified:O}); файлов {candidates.Count}, прочитано {readable.Count}"
+            + (_legacyDirectories.Contains(_loadedDirectory ?? "", StringComparer.OrdinalIgnoreCase) ? "; профиль прежнего имени приложения" : "")
             + (failed is { } fail ? $"; не прочитан {fail.Path}: {fail.Error.Message}" : ""));
 
         // Если не прочитался файл, который по времени файла свежее выбранного, сообщаем об этом:
@@ -201,6 +249,36 @@ public sealed class SettingsService
         }
         Diag($"не удалось перенести профиль в основной каталог {primary}: {LastError}");
         return false;
+    }
+
+    /// <summary>
+    /// Переносит из каталогов прежнего имени (SysPulse) историю игровых сессий и файлы
+    /// восстановления питания/лимита ГП в действующий каталог PulseEye. settings.json переносит
+    /// <see cref="TryUsePrimary"/>; старые файлы не удаляются и остаются резервной копией.
+    /// </summary>
+    public void MigrateLegacyFiles()
+    {
+        if (_directories.Count == 0 || _legacyDirectories.Count == 0) return;
+        // Целевой каталог — тот, куда реально сохраняются настройки (загруженный или основной).
+        string target = _directories.FirstOrDefault(d => string.Equals(d, _loadedDirectory, StringComparison.OrdinalIgnoreCase)) ?? _directories[0];
+        foreach (string name in LegacyDataFiles)
+        {
+            string dest = Path.Combine(target, name);
+            try { if (File.Exists(dest)) continue; } catch { continue; }
+            foreach (string legacy in _legacyDirectories)
+            {
+                string src = Path.Combine(legacy, name);
+                try
+                {
+                    if (!File.Exists(src)) continue;
+                    Directory.CreateDirectory(target);
+                    File.Copy(src, dest, overwrite: false);
+                    Diag($"перенесён {name} из {src} в {dest}");
+                    break;
+                }
+                catch (Exception ex) { TryLog($"не удалось перенести {src}: {ex.Message}"); }
+            }
+        }
     }
 
     /// <summary>Файл бывает кратко занят антивирусом или синхронизацией — это не повод сбрасывать настройки.</summary>
@@ -304,6 +382,8 @@ public sealed class SettingsService
     private IEnumerable<string> SaveOrder()
     {
         if (_loadedDirectory == null) return _directories;
+        // Профиль прежнего имени только читаем: сохранения всегда уходят в каталоги PulseEye.
+        if (_legacyDirectories.Contains(_loadedDirectory, StringComparer.OrdinalIgnoreCase)) return _directories;
         return new[] { _loadedDirectory }
             .Concat(_directories.Where(d => !string.Equals(d, _loadedDirectory, StringComparison.OrdinalIgnoreCase)));
     }
@@ -312,7 +392,7 @@ public sealed class SettingsService
     {
         try
         {
-            string log = Path.Combine(Path.GetTempPath(), "SysPulse-settings.log");
+            string log = Path.Combine(Path.GetTempPath(), "PulseEye-settings.log");
             File.AppendAllText(log, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}", Utf8NoBom);
         }
         catch { }
@@ -320,12 +400,12 @@ public sealed class SettingsService
     }
 
     // Отдельный журнал рядом с autostart.log: TEMP у бут-процесса может быть недоступен,
-    // а LocalAppData\SysPulse — тот каталог, куда пишет и автослужба.
+    // а LocalAppData\PulseEye — тот каталог, куда пишет и автослужба.
     private static void Diag(string message)
     {
         try
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse");
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PulseEye");
             Directory.CreateDirectory(dir);
             string log = Path.Combine(dir, "settings.log");
             try

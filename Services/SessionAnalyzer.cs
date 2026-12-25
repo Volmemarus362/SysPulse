@@ -4,7 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Окружение игры (температуры/загрузка) и причины троттлинга на момент замера.
@@ -48,7 +48,7 @@ public sealed record SessionEnvironmentSample
                 !string.Equals(p.Name, activeGame, StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(p.Name, "Idle", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(p.Name, "System", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(p.Name, "SysPulse", StringComparison.OrdinalIgnoreCase));
+                !string.Equals(p.Name, "PulseEye", StringComparison.OrdinalIgnoreCase));
             if (culprit != null)
             {
                 bgName = string.IsNullOrWhiteSpace(culprit.DisplayName) ? culprit.Name : culprit.DisplayName;

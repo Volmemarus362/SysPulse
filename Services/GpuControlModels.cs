@@ -1,4 +1,4 @@
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>Состояние сенсора NVIDIA NVML.</summary>
 public enum GpuHealth

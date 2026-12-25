@@ -1,6 +1,6 @@
-using SysPulse.Services.Fans;
+using PulseEye.Services.Fans;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>Желаемый режим кулера GPU: режим, проценты, пороги и кривая одним неизменяемым значением.</summary>
 public sealed record GpuFanPolicy(string Mode, int ManualPercent = 50, double MaxTempC = 80, double HysteresisC = 3,
@@ -36,8 +36,8 @@ public readonly record struct GpuHelperReply(bool Reached, FanCommandResponse? R
 
 /// <summary>
 /// Единственный владелец кулера и лимита мощности NVIDIA в основном процессе.
-/// Сверяет желаемый режим с применённым: управляет через помощника (там есть сторож на случай сбоя SysPulse)
-/// или напрямую через NVML, если SysPulse сам запущен с правами администратора и помощника нет.
+/// Сверяет желаемый режим с применённым: управляет через помощника (там есть сторож на случай сбоя PulseEye)
+/// или напрямую через NVML, если PulseEye сам запущен с правами администратора и помощника нет.
 /// Возврат прошивке, который не удался, повторяется, пока не получится. Все методы потокобезопасны,
 /// но могут ждать ответа помощника до пары секунд — вызывать их с потока интерфейса нельзя.
 /// </summary>
@@ -359,7 +359,7 @@ public sealed class GpuFanSupervisor
             }
             else if (!res.Ok && owner == Owner.None && res.ErrorCode == NvmlSensor.NoPermission && (!_restorePending || _device.IsFanAuto() == true))
             {
-                // Прав нет, но и возвращать нечего: SysPulse кулером не управлял или видеокарта подтверждает, что он уже у прошивки.
+                // Прав нет, но и возвращать нечего: PulseEye кулером не управлял или видеокарта подтверждает, что он уже у прошивки.
                 _restorePending = false;
                 res = new FanCommandResult(true, FirmwareStatus, null) { Auto = true };
             }

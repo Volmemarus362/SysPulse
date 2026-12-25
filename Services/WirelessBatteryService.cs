@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>Values used by <see cref="WirelessBatteryInfo.Status"/>.</summary>
 public static class WirelessBatteryStatus
@@ -526,7 +526,7 @@ public sealed class WirelessBatteryService : IDisposable
                 if (error == null) done.SetResult(value!);
                 else done.SetException(error);
             })
-            { IsBackground = true, Name = "SysPulse.HidBattery" };
+            { IsBackground = true, Name = "PulseEye.HidBattery" };
             thread.Start();
 
             if (Task.WaitAny(new Task[] { done.Task }, _limit) < 0)

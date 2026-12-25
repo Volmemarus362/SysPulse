@@ -3,12 +3,12 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
-using SysPulse.Themes;
+using PulseEye.Themes;
 using Rectangle = System.Drawing.Rectangle;
 using DrawingPoint = System.Drawing.Point;
 using DrawingSize = System.Drawing.Size;
 
-namespace SysPulse.Controls;
+namespace PulseEye.Controls;
 
 /// <summary>
 /// Лёгкая мини-полоска телеметрии прямо на панели задач Windows (аналог TrafficMonitor без инжекта в Explorer):
@@ -140,7 +140,7 @@ public sealed class TaskbarStripWindow : Window
     /// Место полоски в физических пикселях или null, если панель задач скрыта. На горизонтальной панели —
     /// слева от трея, у вертикальной — рядом с ней, у нижнего края: внутрь узкой колонки полоска не помещается.
     /// </summary>
-    internal static Rectangle? Place(Rectangle bar, Rectangle tray, IEnumerable<Rectangle> monitors, double scale, DrawingSize strip)
+    internal static Rectangle? Place(Rectangle bar, Rectangle tray, IEnumerable<Rectangle> monitors, double scale, DrawingSize strip, int appRight = 0)
     {
         var touched = monitors.Where(m => m.IntersectsWith(bar)).ToList();
         // Видимая панель целиком лежит на одном мониторе; автоскрытая заходит на соседний или за край экрана.
@@ -162,12 +162,34 @@ public sealed class TaskbarStripWindow : Window
         else
         {
             int edge = tray.Width > 0 && tray.Left > bar.Left ? tray.Left : bar.Right;
-            x = Math.Max(bar.Left + pad, edge - strip.Width - pad);
+            int minLeft = bar.Left + pad;
+            // Кнопки запущенных приложений в Win11 живут в центре панели, и трогать их нельзя:
+            // если полоска шире свободного коридора, она прижимается к правому краю приложений,
+            // а не заезжает на них.
+            if (appRight > bar.Left && appRight < edge) minLeft = Math.Max(minLeft, appRight + pad);
+            x = Math.Max(minLeft, edge - strip.Width - pad);
             y = bar.Top + (bar.Height - strip.Height) / 2;
         }
         x = Math.Max(monitor.Left, Math.Min(x, monitor.Right - strip.Width));
         y = Math.Max(monitor.Top, Math.Min(y, monitor.Bottom - strip.Height));
         return new Rectangle(x, y, strip.Width, strip.Height);
+    }
+
+    /// <summary>
+    /// Правый край группы кнопок запущенных приложений в физических пикселях (0 — неизвестен).
+    /// В Win11 центральная группа (Start + приложения) симметрична относительно центра панели,
+    /// поэтому правый край = 2·центр − левый край скрытого окна Start. Для левой панели
+    /// (Windows 10, выравнивание влево) возвращаем 0 — полоска, как и раньше, прижимается к трею.
+    /// </summary>
+    internal static int AppBandRight(IntPtr taskbar, Rectangle bar)
+    {
+        if (bar.Height <= bar.Width) return 0;
+        IntPtr start = FindWindowEx(taskbar, IntPtr.Zero, "Start", null);
+        if (start == IntPtr.Zero || !TryGetBounds(start, out var s) || s.Width <= 0) return 0;
+        int center = bar.Left + bar.Width / 2;
+        if (s.Left <= bar.Left + bar.Width / 4 || s.Left >= bar.Left + bar.Width * 3 / 4) return 0;
+        int mirrored = center * 2 - s.Left;
+        return mirrored > bar.Left && mirrored < bar.Right ? mirrored : 0;
     }
 
     /// <summary>Точка самой панели рядом с полоской: по ней видно, не закрыта ли панель другим окном.</summary>
@@ -196,13 +218,29 @@ public sealed class TaskbarStripWindow : Window
             if (trayWindow != IntPtr.Zero && TryGetBounds(trayWindow, out var trayBounds)) tray = trayBounds;
 
             double scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
-            double height = bar.Height > bar.Width ? 32 : Math.Clamp(Math.Round(bar.Height / scale - 8), 24, 36);
-            if (Math.Abs(Height - height) > 0.5) Height = height;
-            _view.H = height;
-            if (IsVisible) UpdateLayout();
-            var size = new DrawingSize((int)Math.Ceiling(ActualWidth * scale), (int)Math.Round(height * scale));
+            int maxHeight = bar.Height > bar.Width ? 32 : (int)Math.Clamp(Math.Round(bar.Height / scale - 8), 24, 36);
+            int minHeight = bar.Height > bar.Width ? 32 : 24;
+            int appRight = bar.Height > bar.Width ? 0 : AppBandRight(taskbar, bar);
+            int pad = (int)Math.Round(10 * scale);
+            int edge = tray.Width > 0 && tray.Left > bar.Left ? tray.Left : bar.Right;
+            int freeLeft = appRight > bar.Left ? appRight + pad : bar.Left + pad;
+            int free = edge - pad - freeLeft;
+            double height = maxHeight;
+            DrawingSize size = default;
+            // Ширина Classic растёт с высотой полоски. Если все показатели не помещаются
+            // в коридор между приложениями и треем, аккуратно уменьшаем высоту до 24 DIP,
+            // чтобы не потерять ни один показатель и ничего не перекрыть.
+            for (int h = maxHeight; h >= minHeight; h--)
+            {
+                height = h;
+                if (Math.Abs(Height - height) > 0.5) Height = height;
+                _view.H = height;
+                if (IsVisible) UpdateLayout();
+                size = new DrawingSize((int)Math.Ceiling(ActualWidth * scale), (int)Math.Round(height * scale));
+                if (size.Width <= free || h == minHeight) break;
+            }
             var monitors = System.Windows.Forms.Screen.AllScreens.Select(m => m.Bounds).ToList();
-            place = Place(bar, tray, monitors, scale, size);
+            place = Place(bar, tray, monitors, scale, size, appRight);
             if (place is { } spot && CoveredByFullScreen(taskbar, BarProbe(bar, spot), monitors)) place = null;
         }
         if (place is not { } target)

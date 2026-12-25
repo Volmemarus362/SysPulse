@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace SysPulse;
+namespace PulseEye;
 
 /// <summary>
 /// Текст сервиса, который переводится в момент показа, а не в момент создания: хранит русский ключ и аргументы.
@@ -35,7 +35,7 @@ public readonly struct LocText : IEquatable<LocText>
     /// <summary>Текст на текущем языке интерфейса.</summary>
     public override string ToString() => _args == null ? Loc.T(Key) : Loc.Format(Key, _args);
 
-    /// <summary>Сообщение исключения: переводимое, если его создал SysPulse, и как есть — если его дала система.</summary>
+    /// <summary>Сообщение исключения: переводимое, если его создал PulseEye, и как есть — если его дала система.</summary>
     public static LocText From(Exception ex) => ex is LocException own ? own.Text : new LocText(ex.Message);
 
     /// <summary>Склеивает части в один текст; каждая часть переводится отдельно.</summary>

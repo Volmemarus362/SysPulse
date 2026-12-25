@@ -2,9 +2,9 @@ using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
-using SysPulse.Themes;
+using PulseEye.Themes;
 
-namespace SysPulse.Controls;
+namespace PulseEye.Controls;
 
 /// <summary>Полностью отрисовываемый виджет: тема рисует себя через DrawingContext, окно свободно тянется за любой край.</summary>
 public sealed class WidgetView : FrameworkElement
@@ -36,6 +36,7 @@ public sealed class WidgetView : FrameworkElement
     public event Action? ToggleCompactRequested;
     public event Action? HideTongueRequested;
     public event Action? OpenControlCenterRequested;
+    public event Action? BatteryToggleRequested;
     public event Action<int>? ZoomStepRequested;
     internal event Action<Native.RECT>? ResizeRectRequested;
     public event Action? ResizeCompleted;
@@ -108,7 +109,7 @@ public sealed class WidgetView : FrameworkElement
             {
                 if (_settings.Compact)
                 {
-                    mw = Math.Clamp(mw, 480, WidgetTheme.CompactWidth);
+                    mw = Math.Clamp(mw, _settings.ShowHidBattery ? 400 : 320, WidgetTheme.CompactWidth);
                     mh = Math.Clamp(mh, 40, WidgetTheme.CompactHeight);
                 }
                 return new Size(Math.Round(Math.Max(1, mw)), Math.Round(Math.Max(1, mh)));
@@ -140,7 +141,7 @@ public sealed class WidgetView : FrameworkElement
     /// <summary>Минимальная ширина окна в DIP для текущего формата и темы.</summary>
     public double MinimumWindowWidth()
     {
-        if (IsFluid) return _settings.Compact ? 480 : MinManualWidth;
+        if (IsFluid) return _settings.Compact ? (_settings.ShowHidBattery ? 400 : 320) : MinManualWidth;
         if (_settings.Compact) return CompactRenderer.WidthFor(_settings) * RenderScale();
         if (_theme is HorizonTheme) return MinManualWidth + 90;
         return MinManualWidth;
@@ -367,6 +368,13 @@ public sealed class WidgetView : FrameworkElement
             e.Handled = true;
             return;
         }
+        var battery = _theme.BatteryButtonBounds(_snapshot, _settings, ppd);
+        if (battery.HasValue && ToViewRect(battery.Value).Contains(pos))
+        {
+            BatteryToggleRequested?.Invoke();
+            e.Handled = true;
+            return;
+        }
         _dragHwnd = new System.Windows.Interop.WindowInteropHelper(win).Handle;
         if (_dragHwnd == IntPtr.Zero) return;
         var edges = EdgesAt(pos);
@@ -456,7 +464,8 @@ public sealed class WidgetView : FrameworkElement
         var hide = _theme.HideButtonBounds(_snapshot, _settings, ppd);
         var toggle = _theme.ToggleButtonBounds(_snapshot, _settings, ppd);
         var center = _theme.CenterButtonBounds(_snapshot, _settings, ppd);
-        if ((hide.HasValue && ToViewRect(hide.Value).Contains(pos)) || (toggle.HasValue && ToViewRect(toggle.Value).Contains(pos)) || (center.HasValue && ToViewRect(center.Value).Contains(pos)))
+        var battery = _theme.BatteryButtonBounds(_snapshot, _settings, ppd);
+        if ((hide.HasValue && ToViewRect(hide.Value).Contains(pos)) || (toggle.HasValue && ToViewRect(toggle.Value).Contains(pos)) || (center.HasValue && ToViewRect(center.Value).Contains(pos)) || (battery.HasValue && ToViewRect(battery.Value).Contains(pos)))
         {
             Cursor = Cursors.Hand;
             return;

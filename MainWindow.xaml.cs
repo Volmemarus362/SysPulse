@@ -3,12 +3,12 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
-using SysPulse.Controls;
-using SysPulse.Services;
-using SysPulse.Themes;
+using PulseEye.Controls;
+using PulseEye.Services;
+using PulseEye.Themes;
 using WinForms = System.Windows.Forms;
 
-namespace SysPulse;
+namespace PulseEye;
 
 /// <summary>Окно виджета: без рамки, не забирает фокус, перетаскивается мышью, позиция запоминается.</summary>
 public partial class MainWindow : Window
@@ -46,6 +46,7 @@ public partial class MainWindow : Window
     public event Action? ToggleClickThroughRequested;
     public event Action? ContextMenuRequested;
     public event Action? ToggleCompactRequested;
+    public event Action? BatteryToggleRequested;
     public event Action<int>? ZoomStepRequested;
     public event Action? GripResizeCompleted;
     public event Action? HiddenStateChanged;
@@ -74,6 +75,7 @@ public partial class MainWindow : Window
         View.DragCompleted += OnDragCompleted;
         View.RightClicked += () => ContextMenuRequested?.Invoke();
         View.ToggleCompactRequested += () => ToggleCompactRequested?.Invoke();
+        View.BatteryToggleRequested += () => BatteryToggleRequested?.Invoke();
         View.ZoomStepRequested += steps => ZoomStepRequested?.Invoke(steps);
         View.ResizeRectRequested += OnResizeRectRequested;
         View.ResizeCompleted += OnResizeCompleted;

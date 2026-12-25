@@ -5,7 +5,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 public sealed record UpdateAsset(string Name, string DownloadUrl, long Size);
 
@@ -32,7 +32,7 @@ public sealed class UpdateCheckResult
 /// </summary>
 public static class UpdateService
 {
-    public const string Repository = "Volmemarus362/SysPulse";
+    public const string Repository = "Volmemarus362/PulseEye";
     public const string ReleasesPage = "https://github.com/" + Repository + "/releases";
     public const string LatestReleaseApi = "https://api.github.com/repos/" + Repository + "/releases/latest";
     /// <summary>С этим ключом прежняя версия запускается снова, если установщик не справился.</summary>
@@ -44,7 +44,7 @@ public static class UpdateService
     private static HttpClient CreateClient()
     {
         var c = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("SysPulse-Updater/1.0");
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("PulseEye-Updater/1.0");
         c.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         c.DefaultRequestHeaders.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
         return c;
@@ -103,7 +103,7 @@ public static class UpdateService
                     string dl = a.TryGetProperty("browser_download_url", out var ad) ? ad.GetString() ?? "" : "";
                     long size = a.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var len) ? len : 0;
                     if (dl.Length == 0) continue;
-                    if (name.StartsWith("SysPulse-Setup-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    if (name.StartsWith("PulseEye-Setup-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                         installer ??= new UpdateAsset(name, dl, size);
                     else if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                         checksums = new UpdateAsset(name, dl, size);
@@ -180,7 +180,7 @@ public static class UpdateService
         if (info.Installer == null) throw new LocException("В последнем релизе пока нет EXE-установщика. Откройте страницу релиза.");
         if (info.Checksums == null) throw new LocException("В релизе отсутствует SHA256SUMS.txt — загрузка без проверки целостности отменена.");
         if (!IsTrustedDownloadUrl(info.Installer.DownloadUrl) || !IsTrustedDownloadUrl(info.Checksums.DownloadUrl)) RequireTrusted(null);
-        string dir = Path.Combine(Path.GetTempPath(), "SysPulse", "Updates");
+        string dir = Path.Combine(Path.GetTempPath(), "PulseEye", "Updates");
         Directory.CreateDirectory(dir);
         string target = Path.Combine(dir, Path.GetFileName(info.Installer.Name));
         string part = target + ".part";
@@ -249,26 +249,26 @@ public static class UpdateService
     }
 
     // Пути передаются переменными окружения, а не текстом сценария: никакой символ в имени папки не станет командой.
-    // Установщика ждёт WaitForExit, а не -Wait: тот ждал бы и новую SysPulse, которую запускает установщик.
+    // Установщика ждёт WaitForExit, а не -Wait: тот ждал бы и новую PulseEye, которую запускает установщик.
     // Без обращения к Handle PowerShell не сохранит код выхода.
     // Сценарий ждёт закрытия программы и её помощника (он держит DLL), а при неудаче возвращает прежнюю версию с сообщением.
     private const string InstallScript = """
         $ok = $false
         try {
-          Wait-Process -Id $env:SYSPULSE_UPDATE_PID -Timeout 30 -ErrorAction SilentlyContinue
+          Wait-Process -Id $env:PULSEEYE_UPDATE_PID -Timeout 30 -ErrorAction SilentlyContinue
           $until = (Get-Date).AddSeconds(20)
-          while ((Get-Date) -lt $until -and (Get-Process -Name SysPulse -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or $_.Path -eq $env:SYSPULSE_UPDATE_EXE })) { Start-Sleep -Milliseconds 400 }
-          $log = '/LOG="' + $env:SYSPULSE_UPDATE_SETUP + '.log"'
-          $p = Start-Process -FilePath $env:SYSPULSE_UPDATE_SETUP -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/UPDATE=1',$log -PassThru -ErrorAction Stop
+          while ((Get-Date) -lt $until -and (Get-Process -Name PulseEye -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or $_.Path -eq $env:PULSEEYE_UPDATE_EXE })) { Start-Sleep -Milliseconds 400 }
+          $log = '/LOG="' + $env:PULSEEYE_UPDATE_SETUP + '.log"'
+          $p = Start-Process -FilePath $env:PULSEEYE_UPDATE_SETUP -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/UPDATE=1',$log -PassThru -ErrorAction Stop
           $null = $p.Handle
           $p.WaitForExit()
           $ok = $p.ExitCode -eq 0
         } catch { }
-        if (-not $ok) { Start-Process -FilePath $env:SYSPULSE_UPDATE_EXE -ArgumentList '--update-failed' }
+        if (-not $ok) { Start-Process -FilePath $env:PULSEEYE_UPDATE_EXE -ArgumentList '--update-failed' }
         """;
 
     /// <summary>
-    /// Готовит тихую установку: она начнётся, когда SysPulse закроется. После успеха новую версию запустит установщик,
+    /// Готовит тихую установку: она начнётся, когда PulseEye закроется. После успеха новую версию запустит установщик,
     /// после ошибки снова откроется прежняя — с ключом <see cref="UpdateFailedArgument"/>.
     /// </summary>
     public static void ScheduleInstaller(string installerPath)
@@ -289,9 +289,9 @@ public static class UpdateService
         psi.ArgumentList.Add("-NonInteractive");
         psi.ArgumentList.Add("-EncodedCommand");
         psi.ArgumentList.Add(encoded);
-        psi.Environment["SYSPULSE_UPDATE_PID"] = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        psi.Environment["SYSPULSE_UPDATE_EXE"] = Environment.ProcessPath ?? "";
-        psi.Environment["SYSPULSE_UPDATE_SETUP"] = setup;
+        psi.Environment["PULSEEYE_UPDATE_PID"] = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        psi.Environment["PULSEEYE_UPDATE_EXE"] = Environment.ProcessPath ?? "";
+        psi.Environment["PULSEEYE_UPDATE_SETUP"] = setup;
         using var started = Process.Start(psi) ?? throw new LocException("Windows не запустила установку обновления.");
     }
 

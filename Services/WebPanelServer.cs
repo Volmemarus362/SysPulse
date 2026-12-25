@@ -9,7 +9,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Встроенный локальный HTTP + WebSocket (RFC 6455) сервер для:
@@ -380,7 +380,7 @@ public sealed class WebPanelServer : IDisposable
                 }
                 else
                 {
-                    await WriteHttpResponseAsync(stream, "401 Unauthorized", "application/json; charset=utf-8", "{\"error\":\"PIN token required (?token=... or X-SysPulse-Token)\"}", reqCts.Token).ConfigureAwait(false);
+                    await WriteHttpResponseAsync(stream, "401 Unauthorized", "application/json; charset=utf-8", "{\"error\":\"PIN token required (?token=... or X-PulseEye-Token)\"}", reqCts.Token).ConfigureAwait(false);
                 }
                 return;
             }
@@ -583,7 +583,7 @@ public sealed class WebPanelServer : IDisposable
         }
 
         string? provided = ParseQueryParam(query, "token");
-        if (string.IsNullOrEmpty(provided) && headers.TryGetValue("x-syspulse-token", out string? fromHeader)) provided = fromHeader;
+        if (string.IsNullOrEmpty(provided) && headers.TryGetValue("x-pulseeye-token", out string? fromHeader)) provided = fromHeader;
         if (string.IsNullOrWhiteSpace(provided)) return Access.PinRequired;
 
         byte[] a = Encoding.UTF8.GetBytes(AccessToken);
@@ -610,13 +610,13 @@ public sealed class WebPanelServer : IDisposable
     private static string BuildPinPromptHtml() => $$"""
 <!doctype html>
 <html lang="{{Loc.Language}}"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>SysPulse · PIN</title>
+<title>PulseEye · PIN</title>
 <style>*{box-sizing:border-box;font-family:'Segoe UI',system-ui,sans-serif}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#07101d;color:#f1f5f9}
 form{background:#0d1a2c;border:1px solid #1d3552;border-radius:16px;padding:24px;width:min(340px,92vw);text-align:center}
 h2{margin:0 0 8px;font-size:18px}p{margin:0 0 16px;color:#90a7c2;font-size:13px}
 input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #2b506e;background:#081223;color:#f1f5f9;font-size:18px;text-align:center;letter-spacing:3px;margin-bottom:12px}
 button{width:100%;padding:10px;border:0;border-radius:10px;background:#2dd4bf;color:#04111d;font-weight:700;font-size:14px;cursor:pointer}</style>
-</head><body><form method="get" action="/"><h2>SysPulse SensorPanel</h2><p>{{Html("Введите PIN из Центра управления SysPulse: вкладка «Web / Профили».")}}</p>
+</head><body><form method="get" action="/"><h2>PulseEye SensorPanel</h2><p>{{Html("Введите PIN из Центра управления PulseEye: вкладка «Web / Профили».")}}</p>
 <input name="token" type="password" autocomplete="off" autocapitalize="off" placeholder="PIN" required autofocus/>
 <button type="submit">{{Html("Открыть")}}</button></form></body></html>
 """;
@@ -764,7 +764,7 @@ button{width:100%;padding:10px;border:0;border-radius:10px;background:#2dd4bf;co
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
-<title>SysPulse · SensorPanel</title>
+<title>PulseEye · SensorPanel</title>
 <style>
   :root{--bg1:#081223;--bg2:#040a14;--card:#0d1a2c;--stroke:#1d3552;--ink:#f1f5f9;--muted:#90a7c2;--a1:#2dd4bf;--a2:#38bdf8;--warn:#fbbf24;--bad:#f87171;--good:#34d399}
   body.t-obsidian{--bg1:#0e1015;--bg2:#040507;--card:#14171f;--stroke:#2a3140;--a1:#cbd5e1;--a2:#7dd3fc}
@@ -797,7 +797,7 @@ button{width:100%;padding:10px;border:0;border-radius:10px;background:#2dd4bf;co
 </head>
 <body class="t-{{{safeTheme}}}">
 <div class="top">
-  <div class="brand"><span id="dot" class="dot off"></span>SysPulse SensorPanel <span id="clock" style="font-weight:600;color:var(--muted);font-size:13px">--:--:--</span></div>
+  <div class="brand"><span id="dot" class="dot off"></span>PulseEye SensorPanel <span id="clock" style="font-weight:600;color:var(--muted);font-size:13px">--:--:--</span></div>
   <div class="themes">
     <button onclick="setTheme('horizon')" id="b-horizon">Horizon</button>
     <button onclick="setTheme('obsidian')" id="b-obsidian">Obsidian</button>
@@ -941,7 +941,7 @@ connect();
 <html lang="{{{Loc.Language}}}">
 <head>
 <meta charset="utf-8"/>
-<title>SysPulse · OBS Overlay</title>
+<title>PulseEye · OBS Overlay</title>
 <style>
   :root{--bg:rgba(9,18,34,.82);--br:rgba(45,212,191,.45);--k:#38bdf8}
   body.t-obsidian{--bg:rgba(12,14,19,.86);--br:rgba(148,163,184,.45);--k:#cbd5e1}

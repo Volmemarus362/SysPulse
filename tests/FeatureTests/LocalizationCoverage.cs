@@ -5,7 +5,7 @@ using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using SysPulse;
+using PulseEye;
 
 /// <summary>
 /// Полнота перевода по исходникам, а не по выбранным вручную примерам: разбираем весь код и всю разметку,

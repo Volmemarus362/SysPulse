@@ -4,10 +4,11 @@ using System.Net.Http;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
-using SysPulse;
-using SysPulse.Controls;
-using SysPulse.Services;
-using SysPulse.Services.Fans;
+using Microsoft.Win32;
+using PulseEye;
+using PulseEye.Controls;
+using PulseEye.Services;
+using PulseEye.Services.Fans;
 
 /// <summary>Исправления, ошибка в которых дорого стоит: кулер, права администратора, доступ по сети, чужие настройки.</summary>
 internal static class SafetyTests
@@ -16,6 +17,7 @@ internal static class SafetyTests
     {
         T.Run(Defaults);
         T.Run(Settings);
+        T.Run(Legacy);
         T.Run(FanSupervisor);
         T.Run(ElevatedTask);
         T.Run(Updates);
@@ -67,7 +69,7 @@ internal static class SafetyTests
 
         // Два каталога настроек (Roaming и портативный data рядом с exe): читаем самый свежий,
         // а сохраняем туда же, откуда прочитали, чтобы профили не расходились.
-        string root = Path.Combine(Path.GetTempPath(), "syspulse-settings-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "pulseeye-settings-" + Guid.NewGuid().ToString("N"));
         try
         {
             string older = Path.Combine(root, "roaming"), newer = Path.Combine(root, "portable");
@@ -95,7 +97,7 @@ internal static class SafetyTests
         // Штамп сохранения важнее времени изменения файла: копирование, синхронизация и
         // переустановка меняют mtime, и старый профиль в Roaming мог «перебить» свежий
         // после перезагрузки Windows.
-        string stampRoot = Path.Combine(Path.GetTempPath(), "syspulse-settings-stamp-" + Guid.NewGuid().ToString("N"));
+        string stampRoot = Path.Combine(Path.GetTempPath(), "pulseeye-settings-stamp-" + Guid.NewGuid().ToString("N"));
         try
         {
             string primary = Path.Combine(stampRoot, "roaming"), fallback = Path.Combine(stampRoot, "local");
@@ -127,6 +129,93 @@ internal static class SafetyTests
                 "settings: the save stamp is stored and read back");
         }
         finally { try { Directory.Delete(stampRoot, recursive: true); } catch { } }
+    }
+
+    private static void Legacy()
+    {
+        // Профиль прежнего имени приложения (SysPulse) читается только как запасной, если
+        // профиля PulseEye ещё нет, и первым запуском переезжает в основной каталог.
+        string root = Path.Combine(Path.GetTempPath(), "pulseeye-legacy-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string primary = Path.Combine(root, "PulseEye"), legacy = Path.Combine(root, "SysPulse");
+            Directory.CreateDirectory(legacy);
+            string legacySettings = Path.Combine(legacy, "settings.json");
+            File.WriteAllText(legacySettings, """{"Language":"de","PollIntervalMs":250,"SavedAtUtc":"2026-06-01T10:00:00Z"}""");
+            string legacySettingsBefore = File.ReadAllText(legacySettings);
+            File.WriteAllText(Path.Combine(legacy, "session-reports.json"), """{"reports":[]}""");
+            File.WriteAllText(Path.Combine(legacy, "power-plan.restore"), "balanced");
+
+            var store = new SettingsService(new[] { primary }, new[] { legacy });
+            var loaded = store.Load();
+            T.Check(loaded.Language == "de" && loaded.PollIntervalMs == 250 && store.LoadedFromPath == legacySettings,
+                "settings: legacy profile is read when no PulseEye profile exists");
+            T.Check(store.TryUsePrimary(loaded) && File.Exists(Path.Combine(primary, "settings.json")),
+                "settings: legacy profile is copied into the primary PulseEye folder");
+            store.MigrateLegacyFiles();
+            T.Check(File.Exists(Path.Combine(primary, "session-reports.json")) && File.Exists(Path.Combine(primary, "power-plan.restore")),
+                "settings: legacy session reports and restore files are copied");
+            T.Check(File.ReadAllText(legacySettings) == legacySettingsBefore,
+                "settings: legacy profile stays untouched as a backup");
+            loaded.Language = "en";
+            T.Check(store.Save(loaded) && store.LastSavePath == Path.Combine(primary, "settings.json")
+                && File.ReadAllText(legacySettings) == legacySettingsBefore,
+                "settings: saves after migration go only to PulseEye, not back into the legacy folder");
+
+            // Действующий профиль важнее старого, даже если файл старого выглядит новее.
+            File.WriteAllText(Path.Combine(primary, "settings.json"), """{"Language":"ja","SavedAtUtc":"2026-01-01T00:00:00Z"}""");
+            File.SetLastWriteTimeUtc(legacySettings, new DateTime(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            var reloadedStore = new SettingsService(new[] { primary }, new[] { legacy });
+            var reloaded = reloadedStore.Load();
+            T.Check(reloaded.Language == "ja" && reloadedStore.LoadedFromPath == Path.Combine(primary, "settings.json"),
+                "settings: an existing PulseEye profile always wins over a legacy one");
+        }
+        finally { try { Directory.Delete(root, recursive: true); } catch { } }
+
+        // Автозапуск прежнего имени убирается, а чужие значения в Run не трогаются.
+        string id = Guid.NewGuid().ToString("N");
+        string legacyName = "PulseEyeLegacyTest." + id, foreignName = "PulseEyeKeepTest." + id;
+        string shortcut = Path.Combine(Path.GetTempPath(), foreignName + ".lnk");
+        try
+        {
+            try
+            {
+                using var probe = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                // В ограниченной среде (например, песочница DSH) запись в Run запрещена; на CI и у
+                // обычного пользователя проверка отрабатывает по-настоящему.
+                T.Skip("autostart: legacy SysPulse Run entry is removed (registry is read-only in this environment)");
+                return;
+            }
+            using (var run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true))
+            {
+                run.SetValue(legacyName, "\"D:\\SysPulse\\SysPulse.exe\" --autostart", RegistryValueKind.String);
+                run.SetValue(foreignName, "\"C:\\Other\\Other.exe\"", RegistryValueKind.String);
+            }
+            File.WriteAllText(shortcut, "stub");
+            AutoStartService.RemoveLegacyEntry(legacyName, shortcut);
+            bool legacyGone, foreignKept;
+            using (var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: false))
+            {
+                legacyGone = run?.GetValue(legacyName) == null;
+                foreignKept = run?.GetValue(foreignName) != null;
+            }
+            T.Check(legacyGone && foreignKept && !File.Exists(shortcut),
+                "autostart: legacy SysPulse Run entry and startup shortcut are removed, a foreign value is kept");
+        }
+        finally
+        {
+            try
+            {
+                using var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+                run?.DeleteValue(legacyName, false);
+                run?.DeleteValue(foreignName, false);
+            }
+            catch { }
+            try { if (File.Exists(shortcut)) File.Delete(shortcut); } catch { }
+        }
     }
 
     private sealed class FakeFan : IGpuFanDevice
@@ -237,9 +326,9 @@ internal static class SafetyTests
     private static void ElevatedTask()
     {
         string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        string good = Path.Combine(pf, "SysPulse", "SysPulse.exe");
+        string good = Path.Combine(pf, "PulseEye", "PulseEye.exe");
         T.Check(ScheduledTaskHelper.IsPathProtectedForElevatedTask(good), "task: Program Files is allowed");
-        T.Check(new[] { @"C:\Users\me\SysPulse.exe", pf + @" Fake\SysPulse.exe", Path.Combine(pf, "..", "Temp", "SysPulse.exe"), "", null }
+        T.Check(new[] { @"C:\Users\me\PulseEye.exe", pf + @" Fake\PulseEye.exe", Path.Combine(pf, "..", "Temp", "PulseEye.exe"), "", null }
             .All(p => !ScheduledTaskHelper.IsPathProtectedForElevatedTask(p)), "task: user folders, look-alike names and '..' are refused");
         string xml = ScheduledTaskHelper.BuildTaskXml(good, "S-1-5-21-1");
         T.Check(ScheduledTaskHelper.ParseAndVerifyTaskXml(xml, good), "task: our own task passes the check");
@@ -252,9 +341,9 @@ internal static class SafetyTests
 
     private static void Updates()
     {
-        T.Check(UpdateService.IsTrustedDownloadUrl("https://github.com/Volmemarus362/SysPulse/releases/download/v3.0.0/SysPulse-Setup-3.0.0.exe")
+        T.Check(UpdateService.IsTrustedDownloadUrl("https://github.com/Volmemarus362/PulseEye/releases/download/v3.0.0/PulseEye-Setup-3.0.0.exe")
             && UpdateService.IsTrustedDownloadUrl("https://objects.githubusercontent.com/x"), "update: our releases are trusted");
-        T.Check(new[] { "http://github.com/Volmemarus362/SysPulse/x", "https://github.com/other/SysPulse/x", "https://github.com.evil.test/Volmemarus362/SysPulse/x",
+        T.Check(new[] { "http://github.com/Volmemarus362/PulseEye/x", "https://github.com/other/PulseEye/x", "https://github.com.evil.test/Volmemarus362/PulseEye/x",
             "https://evil.test/github.com", "https://objects.githubusercontent.com.evil.test/x", "file:///c:/x.exe", "", null }.All(u => !UpdateService.IsTrustedDownloadUrl(u)), "update: other addresses are refused");
     }
 
@@ -277,7 +366,7 @@ internal static class SafetyTests
         T.Check(GameProfileService.MatchProfile("cs2", cfg) == cfg.GameProfiles[0] && GameProfileService.MatchProfile("witcher3", cfg) != cfg.GameProfiles[1], "profiles: matched by process, switched-off ones are ignored");
 
         // Лимит мощности GPU после игры, после сбоя и после перезагрузки
-        string dir = Path.Combine(Path.GetTempPath(), "SysPulse-limit-" + Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "PulseEye-limit-" + Guid.NewGuid().ToString("N"));
         try
         {
             var now = new DateTime(2026, 12, 24, 12, 0, 0, DateTimeKind.Utc);
@@ -325,7 +414,7 @@ internal static class SafetyTests
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, url + path);
             if (host != null) req.Headers.Host = host;
-            if (token != null) req.Headers.Add("X-SysPulse-Token", token);
+            if (token != null) req.Headers.Add("X-PulseEye-Token", token);
             using var res = await http.SendAsync(req);
             return res.StatusCode;
         }

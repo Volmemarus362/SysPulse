@@ -24,7 +24,7 @@ jobs:
       - name: Read project version and check tag
         shell: pwsh
         run: |
-          $version = ([xml](Get-Content -LiteralPath .\SysPulse.csproj -Raw)).Project.PropertyGroup.Version | Select-Object -First 1
+          $version = ([xml](Get-Content -LiteralPath .\PulseEye.csproj -Raw)).Project.PropertyGroup.Version | Select-Object -First 1
           if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match project version v$version" }
           if ((Get-Content -LiteralPath .\RELEASE_NOTES.md -TotalCount 1 -Encoding utf8) -notmatch [regex]::Escape($version)) { throw "RELEASE_NOTES.md does not describe version $version" }
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -43,10 +43,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ github.ref_name }}" `
-            "dist/SysPulse-Setup-${{ env.VERSION }}.exe" `
-            "dist/SysPulse-${{ env.VERSION }}-win-x64.zip" `
+            "dist/PulseEye-Setup-${{ env.VERSION }}.exe" `
+            "dist/PulseEye-${{ env.VERSION }}-win-x64.zip" `
             "dist/SHA256SUMS.txt" `
             --repo "${{ github.repository }}" `
-            --title "SysPulse ${{ env.VERSION }}" `
+            --title "PulseEye ${{ env.VERSION }}" `
             --notes-file RELEASE_NOTES.md `
             --verify-tag

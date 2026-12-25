@@ -1,11 +1,11 @@
 using System.Drawing;
 using System.Text.RegularExpressions;
 using System.Windows.Media;
-using SysPulse;
-using SysPulse.Controls;
-using SysPulse.Services;
-using SysPulse.Services.Fans;
-using SysPulse.Themes;
+using PulseEye;
+using PulseEye.Controls;
+using PulseEye.Services;
+using PulseEye.Services.Fans;
+using PulseEye.Themes;
 using Rect = System.Windows.Rect;
 
 /// <summary>Темы виджета, меню трея и мини-полоска: всё рисуется в память, окна и значок не показываются.</summary>
@@ -36,6 +36,7 @@ internal static class ThemeTests
                 Descriptions();
                 TrayMenu();
                 CompactStripCore();
+                CompactBatteryAndBrand();
                 TaskbarStrip();
             }
             catch (Exception ex) { error = ex; }
@@ -122,6 +123,72 @@ internal static class ThemeTests
             Render(ThemeRegistry.Get(id), Sample(), cfg, compact ? 660 : 0, compact ? 60 : 0).Texts.Select(d => d.Text).ToList();
     }
 
+    /// <summary>
+    /// Компактная полоска: батарея включается/выключается кнопкой и не пропадает
+    /// в самом узком окне; вертикальная шапка держит бренд и горячие клавиши при 260 DIP.
+    /// </summary>
+    private static void CompactBatteryAndBrand()
+    {
+        Loc.SetLanguage("ru");
+        var s = Sample();
+        s.WirelessBatteries = new[]
+        {
+            new WirelessBatteryInfo { Name = "mouse", Percent = 67 },
+            new WirelessBatteryInfo { Name = "keyboard", Percent = 42 },
+        };
+        foreach (var theme in ThemeRegistry.All)
+        {
+            var cfg = Settings(theme.Id, "ru");
+            cfg.Compact = true;
+            var (drawn, width, height) = Render(theme, s, cfg, 400, 60);
+            string where = theme.Id + " 400x60: ";
+            var texts = drawn.Select(d => d.Text).ToList();
+            T.Check(texts.Any(t => t == "67%"), $"{where}battery stays in the narrowest strip [{string.Join(" | ", texts)}]");
+            bool outside = drawn.Any(d => !d.Box.IsEmpty && (d.Box.Left < -1 || d.Box.Top < -1 || d.Box.Right > width + 1 || d.Box.Bottom > height + 1));
+            bool overlaps = false;
+            for (int i = 0; i < drawn.Count; i++)
+                for (int j = i + 1; j < drawn.Count; j++)
+                {
+                    var common = Rect.Intersect(drawn[i].Box, drawn[j].Box);
+                    if (!common.IsEmpty && common.Width > 1 && common.Height > 1) overlaps = true;
+                }
+            T.Check(!outside, $"{where}no text leaves the strip");
+            T.Check(!overlaps, $"{where}no texts overlap");
+            var batteryRect = theme.BatteryButtonBounds(s, cfg, 1);
+            var toggleRect = theme.ToggleButtonBounds(s, cfg, 1);
+            var centerRect = theme.CenterButtonBounds(s, cfg, 1);
+            T.Check(batteryRect is { } bb && bb.Width > 8 && bb.Height > 8,
+                $"{where}battery toggle button is drawn");
+            T.Check(toggleRect is not null, $"{where}compact toggle button is drawn");
+            T.Check(batteryRect is { } br && toggleRect is { } tr && centerRect is { } cr
+                    && !br.IntersectsWith(tr) && !br.IntersectsWith(cr)
+                    && br.Left >= 0 && br.Right <= width && br.Top >= 0 && br.Bottom <= height,
+                $"{where}battery toggle is clickable and does not overlap other buttons");
+
+            cfg.ShowHidBattery = false;
+            var (off, _, _) = Render(theme, s, cfg, 400, 60);
+            T.Check(!off.Any(d => d.Text == "67%" || d.Text == "42%"), $"{where}switched-off battery is not drawn");
+
+            // Без заряда HID полоску можно сжать до 320 DIP; с включённой батареей минимум 400 DIP.
+            var narrow = Settings(theme.Id, "ru");
+            narrow.Compact = true;
+            narrow.ShowHidBattery = false;
+            narrow.CompactWidth = 200;
+            narrow.Normalize();
+            T.Check(Math.Abs((narrow.CompactWidth ?? 0) - 320) < 0.01, $"{where}battery off allows the 320 DIP minimum");
+            narrow.ShowHidBattery = true;
+            narrow.Normalize();
+            T.Check(Math.Abs((narrow.CompactWidth ?? 0) - 400) < 0.01, $"{where}battery on restores the 400 DIP minimum");
+
+            var tall = Settings(theme.Id, "ru");
+            tall.Compact = false;
+            tall.ShowHidBattery = true;
+            var (tallDrawn, _, _) = Render(theme, s, tall, 260, 834);
+            T.Check(tallDrawn.Any(d => d.Text == "PulseEye"), $"{theme.Id} 260: PulseEye title is visible");
+            T.Check(tallDrawn.Any(d => d.Text.Contains("Ctrl+Alt+L")), $"{theme.Id} 260: hotkey hint is visible");
+        }
+    }
+
     private static void SensorsAndDisks()
     {
         Loc.SetLanguage("en");
@@ -186,7 +253,7 @@ internal static class ThemeTests
                 .Where(p => Loc.TryTranslate(lang, p.First.Split('\t')[0], out string expected) && p.Second.Split('\t')[0] != expected)
                 .Select(p => p.Second).ToList();
             T.Check(wrong.Count == 0 && !tray.MenuTexts.SequenceEqual(russian), $"tray menu is translated [{lang}] {List(wrong)}");
-            T.Check(tray.Tooltip.Length is > 0 and <= 127 && tray.Tooltip == Loc.T("SysPulse — системный монитор"), $"tray tooltip is translated and fits [{lang}]");
+            T.Check(tray.Tooltip.Length is > 0 and <= 127 && tray.Tooltip == Loc.T("PulseEye — системный монитор"), $"tray tooltip is translated and fits [{lang}]");
         }
     }
 
@@ -197,7 +264,8 @@ internal static class ThemeTests
         var strip = new Size(300, 30);
         var tray = new Rectangle(1700, 1040, 220, 40);
 
-        Rectangle? At(Rectangle bar, Rectangle notify, Rectangle[] monitors, double scale = 1) => TaskbarStripWindow.Place(bar, notify, monitors, scale, strip);
+        Rectangle? At(Rectangle bar, Rectangle notify, Rectangle[] monitors, double scale = 1, Size? size = null, int appRight = 0) =>
+            TaskbarStripWindow.Place(bar, notify, monitors, scale, size ?? strip, appRight);
         void Same(Rectangle? got, Rectangle? want, string name) => T.Check(got == want, $"strip: {name} (got {got?.ToString() ?? "hidden"})");
 
         Same(At(new(0, 1040, 1920, 40), tray, one), new Rectangle(1390, 1045, 300, 30), "bottom bar, left of the tray");
@@ -205,6 +273,10 @@ internal static class ThemeTests
         Same(At(new(0, 0, 1920, 40), new(1700, 0, 220, 40), one), new Rectangle(1390, 5, 300, 30), "top bar");
         Same(At(new(0, 1040, 1920, 40), Rectangle.Empty, one), new Rectangle(1610, 1045, 300, 30), "tray not found: end of the bar");
         Same(At(new(0, 1040, 1920, 40), new(200, 1040, 1720, 40), one), new Rectangle(10, 1045, 300, 30), "a wide tray does not push the strip off the bar");
+        Same(At(new(0, 1040, 1920, 40), tray, one, size: new Size(560, 30), appRight: 1130), new Rectangle(1140, 1045, 560, 30),
+            "a wide strip starts to the right of the centred app icons, not on top of them");
+        Same(At(new(0, 1040, 1920, 40), tray, one, size: new Size(300, 30), appRight: 1130), new Rectangle(1390, 1045, 300, 30),
+            "app band does not move a strip that already fits");
         Same(At(new(0, 0, 62, 1080), new(0, 900, 62, 180), one), new Rectangle(72, 1040, 300, 30), "left bar: beside it");
         Same(At(new(1858, 0, 62, 1080), new(1858, 900, 62, 180), one), new Rectangle(1548, 1040, 300, 30), "right bar: beside it");
 

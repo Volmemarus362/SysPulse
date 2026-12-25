@@ -4,7 +4,7 @@ using System.Windows.Media;
 using Color = System.Windows.Media.Color;
 using FontWeights = System.Windows.FontWeights;
 
-namespace SysPulse.Themes;
+namespace PulseEye.Themes;
 
 internal enum DenseVisual { Value, Cores }
 internal sealed record DenseItem(string Label, string Value, Color ValueColor, Color Accent, DenseVisual Visual = DenseVisual.Value, double[]? Cores = null);

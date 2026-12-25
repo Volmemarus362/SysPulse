@@ -1,5 +1,5 @@
 using System.IO;
-using SysPulse.Services;
+using PulseEye.Services;
 
 /// <summary>Проверки строгого допуска игровых сессий: VPN, панели и браузеры не пишутся как игры.</summary>
 internal static class SessionFilterTests
@@ -52,7 +52,7 @@ internal static class SessionFilterTests
     /// <summary>Отключение отслеживания: отчёты выбранных приложений исчезают и из памяти, и с диска.</summary>
     private static void SessionIgnoring()
     {
-        string dir = Path.Combine(Path.GetTempPath(), "syspulse-ignore-" + Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "pulseeye-ignore-" + Guid.NewGuid().ToString("N"));
         try
         {
             var start = new DateTime(2026, 1, 2, 10, 0, 0, DateTimeKind.Utc);

@@ -3,10 +3,10 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
-using SysPulse.Services;
-using SysPulse.Themes;
+using PulseEye.Services;
+using PulseEye.Themes;
 
-namespace SysPulse;
+namespace PulseEye;
 
 public partial class SettingsWindow : Window
 {
@@ -17,7 +17,7 @@ public partial class SettingsWindow : Window
     public void PrepareForEmbedding()
     {
         IsEmbedded = true;
-        Title = Loc.T("SysPulse — Настройки");
+        Title = Loc.T("PulseEye — Настройки");
         // В едином окне убираем внутреннюю «рамку в рамке» и её дублирующий заголовок.
         RootFrame.Margin = new Thickness(0);
         RootFrame.CornerRadius = new CornerRadius(0);
@@ -651,7 +651,7 @@ public partial class SettingsWindow : Window
             _loading = false;
         }
         _onChanged();
-        if (!applied) MessageBox.Show(Window.GetWindow(AutoStartCheck) ?? this, error, "SysPulse", MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (!applied) MessageBox.Show(Window.GetWindow(AutoStartCheck) ?? this, error, "PulseEye", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     private void CreateShortcut_Click(object sender, RoutedEventArgs e)
@@ -702,6 +702,7 @@ public partial class SettingsWindow : Window
             UpdateClickThroughLabel();
             CompactCheck.IsChecked = _settings.Compact;
             HideTongueCheck.IsChecked = _settings.HideTongueEnabled;
+            if (ShowHidCheck != null) ShowHidCheck.IsChecked = _settings.ShowHidBattery;
             ScaleSlider.Value = Math.Round(Fmt.Clamp(_settings.Scale, 0.60, 2.0) * 100);
             ScaleValueText.Text = $"{ScaleSlider.Value:0}%";
             AutoStartCheck.IsChecked = AutoStartService.IsEnabled();
@@ -733,8 +734,8 @@ public partial class SettingsWindow : Window
         _loading = true;
         try
         {
-            Title = Loc.T("SysPulse — Настройки");
-            HeaderTitleText.Text = Loc.T("Настройки SysPulse");
+            Title = Loc.T("PulseEye — Настройки");
+            HeaderTitleText.Text = Loc.T("Настройки PulseEye");
             HeaderSubtitleText.Text = Loc.T("Изменения применяются сразу — виджет обновляется на лету");
             CloseButton.ToolTip = Loc.T("Закрыть (Esc)");
             if (LanguageTitleText != null) LanguageTitleText.Text = Loc.T("ЯЗЫК ИНТЕРФЕЙСА");
@@ -758,7 +759,7 @@ public partial class SettingsWindow : Window
             HideTongueCheck.ToolTip = Loc.T("Маленькая вкладка остаётся на краю экрана. Нажмите на неё, чтобы вернуть виджет");
             AutoStartCheck.Content = Loc.T("Автозапуск при входе в Windows");
             CreateShortcutButton.Content = Loc.T("Создать ярлык на рабочем столе");
-            CreateShortcutButton.ToolTip = Loc.T("Создаст ярлык SysPulse на рабочем столе текущего пользователя");
+            CreateShortcutButton.ToolTip = Loc.T("Создаст ярлык PulseEye на рабочем столе текущего пользователя");
             CreateShortcutStatusText.Text = "";
             CreateShortcutStatusText.ToolTip = null;
             PollTitleText.Text = Loc.T("ЧАСТОТА ОБНОВЛЕНИЯ");
@@ -769,7 +770,7 @@ public partial class SettingsWindow : Window
             PollHintText.Text = Loc.T("ГП, ЦП, ОЗУ и накопители. Меньше интервал — отзывчивее графики и выше нагрузка. FPS поступает от помощника примерно раз в секунду.");
             DisksTitleText.Text = Loc.T("НАКОПИТЕЛИ · ЧТО ПОКАЗЫВАТЬ");
             HelperTitleText.Text = Loc.T("ПОМОЩНИК ДАТЧИКОВ");
-            HelperInfoText.Text = Loc.T("Это сам SysPulse, запущенный отдельно с правами администратора. Без этих прав Windows не отдаёт температуру процессора, платы и SSD, а также FPS в играх. Нажмите кнопку — подтвердите запрос UAC, и показатели появятся.");
+            HelperInfoText.Text = Loc.T("Это сам PulseEye, запущенный отдельно с правами администратора. Без этих прав Windows не отдаёт температуру процессора, платы и SSD, а также FPS в играх. Нажмите кнопку — подтвердите запрос UAC, и показатели появятся.");
             SetHelperState(_helperState.Text, _helperState.Active, _helperState.Busy);
             UpdateHidStatus();
             UpdateFormatButtons();

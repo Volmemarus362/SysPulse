@@ -1,12 +1,12 @@
 PawnIO Setup 2.2.0
 ==================
 
-SysPulse does not modify PawnIO. The official installer is bundled unmodified
-(as permitted by its own notice) and is run only by the elevated SysPulse
+PulseEye does not modify PawnIO. The official installer is bundled unmodified
+(as permitted by its own notice) and is run only by the elevated PulseEye
 helper process, with the arguments "-install -silent", when the PawnIO driver
 is not installed yet.
 
-PawnIO is a separate open-source project, not a part of SysPulse:
+PawnIO is a separate open-source project, not a part of PulseEye:
   Project:  https://github.com/namazso/PawnIO
   Releases: https://github.com/namazso/PawnIO.Setup
   Website:  https://pawnio.eu/

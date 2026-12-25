@@ -1,6 +1,6 @@
-using SysPulse.Services.Fans;
+using PulseEye.Services.Fans;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>Собирает показания всех датчиков раз в секунду и хранит короткую историю для графиков.</summary>
 public sealed class MonitorService : IDisposable

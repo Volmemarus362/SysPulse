@@ -1,7 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 public interface IPowerPlanSwitcher
 {
@@ -59,7 +59,7 @@ public sealed class WindowsPowerPlanSwitcher : IPowerPlanSwitcher
 }
 
 /// <summary>
-/// Помнит на диске, какую схему питания и какой лимит мощности GPU вернуть, если SysPulse закрылся посреди игры не по-хорошему.
+/// Помнит на диске, какую схему питания и какой лимит мощности GPU вернуть, если PulseEye закрылся посреди игры не по-хорошему.
 /// Без этого Windows осталась бы на «Максимальной производительности» навсегда, а видеокарта — на игровом лимите до перезагрузки.
 /// </summary>
 public sealed class PowerPlanJournal
@@ -112,7 +112,7 @@ public sealed class PowerPlanJournal
         try { File.Delete(_path); } catch { }
     }
 
-    /// <summary>Возвращает схему, которая была до игры, если сейчас всё ещё включена та, что поставил SysPulse.</summary>
+    /// <summary>Возвращает схему, которая была до игры, если сейчас всё ещё включена та, что поставил PulseEye.</summary>
     public bool RecoverAfterCrash(IPowerPlanSwitcher power)
     {
         if (_path == null || !File.Exists(_path)) return false;

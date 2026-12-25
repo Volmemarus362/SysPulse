@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>Разбор и форматирование пользовательских сочетаний клавиш (например, Ctrl+Alt+S).</summary>
 public static class HotkeyBinding

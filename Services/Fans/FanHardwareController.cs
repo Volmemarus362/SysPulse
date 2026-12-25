@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading;
 using LibreHardwareMonitor.Hardware;
 
-namespace SysPulse.Services.Fans;
+namespace PulseEye.Services.Fans;
 
 /// <summary>Источник LHM для контроллера вентиляторов (реализуется HardwareSensors в Helper, в тестах — своим источником).</summary>
 internal interface IFanHardware
@@ -34,7 +34,7 @@ internal sealed class FanHardwareController
     private readonly object _gate;
     private readonly List<FanChannelBinding> _bindings = new();
     private readonly Dictionary<string, FanChannelBinding> _byId = new(StringComparer.Ordinal);
-    // Каналы, которые изменил именно этот экземпляр SysPulse. Возврат в Auto касается
+    // Каналы, которые изменил именно этот экземпляр PulseEye. Возврат в Auto касается
     // только их: чужие настройки BIOS/других программ и нетронутые каналы не трогаем.
     private readonly HashSet<string> _owned = new(StringComparer.Ordinal);
 

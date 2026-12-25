@@ -6,7 +6,7 @@ using Pen = System.Windows.Media.Pen;
 using Point = System.Windows.Point;
 using FontWeights = System.Windows.FontWeights;
 
-namespace SysPulse.Themes;
+namespace PulseEye.Themes;
 
 /// <summary>Цвета и шрифт компактной полоски — берутся из активного дизайна формата.</summary>
 public sealed record CompactPalette(
@@ -101,25 +101,9 @@ public static class CompactRenderer
         if (branded)
         {
             // Логотип-пульс и название остаются, пока показателям не нужна эта ширина.
-            var logo = new LinearGradientBrush(pal.Accent, pal.Accent2, 45);
-            logo.Freeze();
-            p.RoundRect(logo, null, 0, 14, 15, 30, 30, 9.5);
-            var pulse = new Pen(Painter.Br(Painter.Col(255, 255, 255)), 2.1)
-            { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-            pulse.Freeze();
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-            {
-                g.BeginFigure(new Point(20, 30), false, false);
-                g.PolyLineTo(new[]
-                {
-                    new Point(24, 30), new Point(26.5, 23), new Point(30, 37.5),
-                    new Point(33.5, 21), new Point(36, 30), new Point(39, 30),
-                }, true, true);
-            }
-            geo.Freeze();
-            p.Dc.DrawGeometry(null, pulse, geo);
-            p.DrawText("SysPulse", 52, 10.5, 15.5, Painter.Br(pal.Text), FontWeights.SemiBold, "Segoe UI");
+            // Знак бренда «Янтарный пульс» — тот же рисунок, что в иконке приложения.
+            BrandMark.Draw(p, 14, 15, 30);
+            p.DrawText("PulseEye", 52, 10.5, 15.5, Painter.Br(pal.Text), FontWeights.SemiBold, "Segoe UI");
             p.DrawText(WidgetTheme.ClickThroughHint(cfg), 52.5, 29.5, 7.0, Painter.Br(Painter.WithAlpha(pal.Muted, 225)), FontWeights.SemiBold, "Segoe UI", 116);
         }
 

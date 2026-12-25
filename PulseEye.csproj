@@ -9,11 +9,11 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyName>SysPulse</AssemblyName>
-    <RootNamespace>SysPulse</RootNamespace>
-    <Version>3.1.7</Version>
-    <Product>SysPulse</Product>
-    <AssemblyTitle>SysPulse — системный монитор</AssemblyTitle>
+    <AssemblyName>PulseEye</AssemblyName>
+    <RootNamespace>PulseEye</RootNamespace>
+    <Version>4.0.0</Version>
+    <Product>PulseEye</Product>
+    <AssemblyTitle>PulseEye — системный монитор</AssemblyTitle>
     <SatelliteResourceLanguages>ru</SatelliteResourceLanguages>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <!-- Помощник работает с правами администратора: переменная DOTNET_STARTUP_HOOKS не должна подгружать в него чужой код. -->

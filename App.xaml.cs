@@ -1,17 +1,17 @@
 using System.Windows;
 using System.Windows.Threading;
 using System.IO;
-using SysPulse.Controls;
-using SysPulse.Services;
+using PulseEye.Controls;
+using PulseEye.Services;
 
-namespace SysPulse;
+namespace PulseEye;
 
 public partial class App : Application
 {
-    private static readonly string InstanceSuffix = Environment.GetEnvironmentVariable("SYSPULSE_INSTANCE_SUFFIX") ?? "";
-    private static readonly string MutexName = @"Local\SysPulse.SingleInstance" + InstanceSuffix;
-    private static readonly string OpenEventName = @"Local\SysPulse.ShowSettings" + InstanceSuffix;
-    private static readonly string ExitEventName = @"Local\SysPulse.Exit" + InstanceSuffix;
+    private static readonly string InstanceSuffix = Environment.GetEnvironmentVariable("PULSEEYE_INSTANCE_SUFFIX") ?? "";
+    private static readonly string MutexName = @"Local\PulseEye.SingleInstance" + InstanceSuffix;
+    private static readonly string OpenEventName = @"Local\PulseEye.ShowSettings" + InstanceSuffix;
+    private static readonly string ExitEventName = @"Local\PulseEye.Exit" + InstanceSuffix;
     /// <summary>Просит запущенную копию штатно выйти; так её закрывает программа удаления.</summary>
     private const string ExitArgument = "--exit";
 
@@ -104,6 +104,9 @@ public partial class App : Application
         // закрепляем его в основном: иначе сохранения уйдут в запасной файл, а после
         // перезагрузки старый файл в основном каталоге мог бы снова «перебить» свежий.
         _store.TryUsePrimary(_settings);
+        // Переезд с прежнего имени приложения (SysPulse): переносим историю сессий и файлы
+        // восстановления питания/лимита ГП в действующий каталог PulseEye. Старые файлы остаются.
+        _store.MigrateLegacyFiles();
         ApplyPotatoProfile();
         // Первый запуск — на языке Windows, если он есть среди переводов; иначе по-английски.
         if (firstRun) _settings.Language = Loc.FromSystem();
@@ -144,8 +147,8 @@ public partial class App : Application
 
         if (!StartMonitor())
         {
-            MessageBox.Show(Loc.T("SysPulse не смог запустить сбор показателей. Подробности — в файле crash.log:") + "\n" + CrashLogPath,
-                "SysPulse", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(Loc.T("PulseEye не смог запустить сбор показателей. Подробности — в файле crash.log:") + "\n" + CrashLogPath,
+                "PulseEye", MessageBoxButton.OK, MessageBoxImage.Error);
             _exiting = true;
             Shutdown(1);
             return;
@@ -162,6 +165,7 @@ public partial class App : Application
         _main.ControlCenterRequested += ShowControlCenter;
         _main.ToggleClickThroughRequested += ToggleClickThrough;
         _main.ToggleCompactRequested += ToggleCompact;
+        _main.BatteryToggleRequested += ToggleHidBattery;
         _main.ZoomStepRequested += ZoomStep;
         _main.GripResizeCompleted += () =>
         {
@@ -191,7 +195,7 @@ public partial class App : Application
         _tray.Install(_settings, firstRun);
         _main.Show();
         SyncTaskbarStrip();
-        if (!_store.LoadProblem.IsEmpty) _tray.ShowBalloon(Loc.T("Настройки SysPulse"), _store.LoadProblem, warning: true);
+        if (!_store.LoadProblem.IsEmpty) _tray.ShowBalloon(Loc.T("Настройки PulseEye"), _store.LoadProblem, warning: true);
         if (e.Args.Any(a => string.Equals(a, UpdateService.UpdateFailedArgument, StringComparison.OrdinalIgnoreCase)))
             _tray.ShowBalloon(Loc.T("Обновление не установлено"), Loc.T("Установщик завершился с ошибкой, работает прежняя версия. Скачайте обновление вручную со страницы выпуска."), warning: true);
 
@@ -315,7 +319,7 @@ public partial class App : Application
             if (!ok)
                 Dispatcher.BeginInvoke(new Action(() => _tray?.ShowBalloon(
                     Loc.T("Веб-панель недоступна с телефона"),
-                    Loc.T("Windows Firewall блокирует входящее подключение. Разрешите SysPulse доступ к сети или запустите приложение от имени администратора и включите веб-панель ещё раз."),
+                    Loc.T("Windows Firewall блокирует входящее подключение. Разрешите PulseEye доступ к сети или запустите приложение от имени администратора и включите веб-панель ещё раз."),
                     warning: true)));
         });
     }
@@ -333,7 +337,7 @@ public partial class App : Application
             catch (ObjectDisposedException) { }
             catch { }
         })
-        { IsBackground = true, Name = "SysPulse.OpenListener" };
+        { IsBackground = true, Name = "PulseEye.OpenListener" };
         thread.Start();
     }
 
@@ -594,6 +598,22 @@ public partial class App : Application
         _settingsWindow?.SyncTogglesFromSettings();
     }
 
+    /// <summary>Кнопка батареи в компактной полоске: включает и выключает показ заряда HID-устройств.</summary>
+    private void ToggleHidBattery()
+    {
+        _settings.ShowHidBattery = !_settings.ShowHidBattery;
+        if (_settings.Compact)
+        {
+            // Без батареи полоска может быть уже; при включении возвращаем минимальную ширину,
+            // при которой заряд гарантированно помещается и не пропадает при сжатии.
+            double cw = _settings.CompactWidth ?? 400;
+            if (_settings.ShowHidBattery) _settings.CompactWidth = Math.Max(cw, 400);
+            else if (cw <= 400) _settings.CompactWidth = 320;
+        }
+        ApplySettings();
+        _settingsWindow?.SyncTogglesFromSettings();
+    }
+
     /// <summary>Шаг масштаба 5% (Ctrl + колесо или уголок окна).</summary>
     private void ZoomStep(int steps)
     {
@@ -631,7 +651,7 @@ public partial class App : Application
     private void CreateDesktopShortcutFromTray()
     {
         if (ShortcutService.TryCreateDesktopShortcut(out _, out string? error))
-            _tray?.ShowBalloon(Loc.T("Ярлык создан"), Loc.T("Ярлык SysPulse создан на рабочем столе."));
+            _tray?.ShowBalloon(Loc.T("Ярлык создан"), Loc.T("Ярлык PulseEye создан на рабочем столе."));
         else
             _tray?.ShowBalloon(Loc.T("Не удалось создать ярлык"), error ?? "", warning: true);
     }
@@ -786,7 +806,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            MessageBox.Show(Loc.T("Не удалось запустить установщик обновления:") + "\n" + ex.Message, "SysPulse", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(Loc.T("Не удалось запустить установщик обновления:") + "\n" + ex.Message, "PulseEye", MessageBoxButton.OK, MessageBoxImage.Warning);
             return false;
         }
     }
@@ -824,9 +844,9 @@ public partial class App : Application
     {
         get
         {
-            string? custom = Environment.GetEnvironmentVariable("SYSPULSE_DATA_DIR");
+            string? custom = Environment.GetEnvironmentVariable("PULSEEYE_DATA_DIR");
             string dir = string.IsNullOrWhiteSpace(custom)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse")
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PulseEye")
                 : Path.GetFullPath(custom);
             return Path.Combine(dir, "crash.log");
         }

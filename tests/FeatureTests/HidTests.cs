@@ -1,11 +1,11 @@
 using System.IO.Pipes;
 using System.Text;
-using SysPulse;
-using SysPulse.Services;
-using Hid = SysPulse.Services.WirelessBatteryService;
-using Interface = SysPulse.Services.WirelessBatteryService.HidNative.HidInterface;
-using Proto = SysPulse.Services.WirelessBatteryService.SteelSeriesProtocol;
-using Reply = SysPulse.Services.WirelessBatteryService.SteelSeriesReply;
+using PulseEye;
+using PulseEye.Services;
+using Hid = PulseEye.Services.WirelessBatteryService;
+using Interface = PulseEye.Services.WirelessBatteryService.HidNative.HidInterface;
+using Proto = PulseEye.Services.WirelessBatteryService.SteelSeriesProtocol;
+using Reply = PulseEye.Services.WirelessBatteryService.SteelSeriesReply;
 
 internal static class HidTests
 {
@@ -518,7 +518,7 @@ internal static class HidTests
     /// <summary>Чтение и запись с тайм-аутом на собственном канале: та же асинхронная работа с файлом, что и у HID.</summary>
     private static void OverlappedTimeouts()
     {
-        string name = "SysPulse.Tests." + Guid.NewGuid().ToString("N");
+        string name = "PulseEye.Tests." + Guid.NewGuid().ToString("N");
         using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 64, 64);
         T.Check(Hid.HidNative.OpenOverlapped(@"\\.\pipe\" + name, out IntPtr handle), "test pipe opened");
         try

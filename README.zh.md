@@ -1,18 +1,25 @@
-# SysPulse
+# PulseEye
 
 [Русский](README.md) · [English](README.en.md) · [简体中文](README.zh.md)
 
-**本地 Windows 系统监控小部件与统一控制中心。** SysPulse 不向游戏注入 DLL，可置顶显示、支持多显示器；读取 NVIDIA/AMD/Intel 显卡、处理器、内存、磁盘、PresentMon 帧率与帧时间、无线 HID 设备电量，并提供显卡风扇控制、多种主题、游戏配置及可选的历史记录与报告。
+**本地 Windows 系统监控小部件与统一控制中心。** PulseEye 不向游戏注入 DLL，可置顶显示、支持多显示器；读取 NVIDIA/AMD/Intel 显卡、处理器、内存、磁盘、PresentMon 帧率与帧时间、无线 HID 设备电量，并提供显卡风扇控制、多种主题、游戏配置及可选的历史记录与报告。
 
-> **反作弊提示：** SysPulse 不注入游戏进程。FPS/帧时间来自 Windows ETW 和 Intel PresentMon，硬件访问通过 LibreHardwareMonitor/PawnIO。这样可降低冲突风险，但不能保证所有反作弊系统都兼容；是否允许相关驱动由各游戏厂商决定。
+> **反作弊提示：** PulseEye 不注入游戏进程。FPS/帧时间来自 Windows ETW 和 Intel PresentMon，硬件访问通过 LibreHardwareMonitor/PawnIO。这样可降低冲突风险，但不能保证所有反作弊系统都兼容；是否允许相关驱动由各游戏厂商决定。
 
-### SysPulse 3.1.7 新功能
+### PulseEye 4.0.0 新功能
+
+- **视觉改进。** 新的矢量标志（蓝色圆角方块、白色眼睛、琥珀色心电波）用于各主题标题栏、紧凑条和任务栏迷你条；程序、安装包、托盘和快捷方式图标全部更新。标志配色会随主题（Obsidian、Ember、Paper 等）调整。
+- **标题栏与紧凑条。** 标题下的副标题不再与时钟和 HID 电量行重叠，窗口较窄时会逐步缩短为设计名称与快捷键提示。紧凑条新增电量按钮：关闭 HID 电量显示时可缩窄到 320 DIP，开启时最小为 400 DIP。
+- **任务栏迷你条**会考虑 Windows 11 居中的应用按钮组，空间不足时降低高度，而不是覆盖应用按钮。
+- **问题修复。** Windows 启动后按最后一次保存的时间戳（`SavedAtUtc`）选择设置配置并固定到 `%APPDATA%\PulseEye`；自启动不会在重启后丢失（见 3.1.7）。首次启动会自动接管旧版本的数据。
+- **验证：** 642/642 项功能测试通过（仅在无 HKCU\Run 访问权限的沙盒中跳过旧启动项删除检查）、4.0.0 离线 UpdaterTests、Release 构建和 Inno Setup 安装包。
+### PulseEye 3.1.7 新功能
 
 - **重启 Windows 后自动启动不再丢失。** 当程序由 Windows 以 `--autostart` 启动，或设置文件尚不存在时，自动启动状态会从系统读取并保存，而不再被当作“已关闭”并删除 `HKCU\...\Run` 项；只有用户明确关闭（已存在的设置文件中 `AutoStart=false` 且手动启动）时才会删除该记录。`settings.json` 损坏或无法读取时不会改动自动启动项。如果 3.1.6 已经删除了你的自动启动项，安装 3.1.7 后在设置中重新勾选一次即可。
-- **设置保存回加载时的配置目录。** `SettingsService.Save` 先写入已加载配置所在的目录（`%APPDATA%\SysPulse`、`%LOCALAPPDATA%\SysPulse`、便携 `data` 或 `SYSPULSE_DATA_DIR`），再尝试其他候选目录，安装版与便携版配置不再分散。
+- **设置保存回加载时的配置目录。** `SettingsService.Save` 先写入已加载配置所在的目录（`%APPDATA%\PulseEye`、`%LOCALAPPDATA%\PulseEye`、便携 `data` 或 `PULSEEYE_DATA_DIR`），再尝试其他候选目录，安装版与便携版配置不再分散。
 - **验证：** 632/632 项功能测试通过，新增自动启动逻辑及两个配置目录间加载/保存的检查；在隔离配置中复现自动启动场景；Release 构建、UpdaterTests（版本 3.1.7）和 Inno Setup 安装包。
 
-### SysPulse 3.1.6 新功能
+### PulseEye 3.1.6 新功能
 
 - **游戏会话只记录游戏。** 会话过滤器检查可执行文件名和路径：AmneziaVPN、Argus、HWiNFO、浏览器、即时通讯软件、启动器、VPN 客户端和系统工具即使从名为 Games 的文件夹启动，也不会再生成记录；旧的噪声报告会从列表中隐藏。
 - **小部件紧凑条恢复原样，核心指标不再消失。** 窗口收窄时仍保留 FPS、处理器和显卡负载与温度、HID 电量和时钟；空间不足时先隐藏多余的 HID 设备、图标/文字并缩小比例，而不是隐藏核心指标。Studio 主题的紧凑条最小宽度为 480 DIP。缺少温度传感器时显示破折号而不是 0°。
@@ -24,19 +31,19 @@
 - **展开标题栏中的标志更大且垂直居中**——常规缩放下最大 46 px，因为时钟和电量移到了单独一行。跟踪对话框使用深色标题栏。
 - **验证：** 627/627 项功能测试通过，包括 28 项会话过滤检查、12 项停止跟踪检查、紧凑条渲染（12 主题 × 宽度 480–660，确认 FPS、处理器/显卡负载和温度始终存在）以及 240 次任务栏迷你条渲染（4 语言 × 4 样式 × 5 指标组合 × 3 高度）；Release 构建、UpdaterTests 以及隔离配置实测。
 
-### SysPulse 3.1.5 新功能
+### PulseEye 3.1.5 新功能
 
 - **风扇曲线与所选模式一致：** 静音和游戏模式显示并实际使用同一条曲线；最大为 100% 直线；手动为滑块百分比的水平线并随滑块实时更新。仅“自定义曲线”可用鼠标编辑，其余预设和自动模式为只读预览，点击图表不会改动已保存的控制点。
 - **“恢复自动”会真正重置曲线：** 恢复初始五点模板（35 °C → 25%，50 °C → 42%，65 °C → 64%，75 °C → 84%，83 °C → 100%）并保存重置结果，重启后旧的自定义曲线不会恢复。
 - **紧凑条保留 HID 电量和全部三个按钮：** 宽度不足时先隐藏附加温度，再平滑缩放；优先显示鼠标电量，键盘、耳机和手柄在空间允许时轮换显示。展开视图箭头向上表示收起，紧凑条箭头向下表示展开；两种模式下都能打开控制中心。
 - **验证：** 559/559 项功能测试通过，并检查了 340–660 × 40–60 DIP 的紧凑条渲染、折叠/展开、控制中心和隐藏/恢复流程。
-### SysPulse 3.1.2 新功能
+### PulseEye 3.1.2 新功能
 
 - **Attack Shark X11 / X6 电量：** 新增只读后台 HID 监听，支持 2.4 GHz 接收器（`1D57:FA60`）和 USB 有线模式（`1D57:FA55`）。解析鼠标原生五字节电量事件，区分放电、充电中、已充满；鼠标休眠时保留最后一次有效读数，不会向设备写入厂商命令。
 - **紧凑条中的控制中心按钮：** 四宫格按钮现在也显示在紧凑标题栏中，在 340×40 DIP 的最小尺寸下仍能同时显示 FPS、GPU、CPU 和 HID 电量。
 - **3.1.1 重点回顾：** 修复小组件标题重叠与统一品牌名、Aurora 统一设置界面、土豆模式、游戏会话过滤，以及手机面板的局域网防火墙规则。
 
-## SysPulse 3.1 功能
+## PulseEye 3.1 功能
 
 - **“土豆模式”**：在“快速设置”中一键切换的轻量配置，保留游戏帧率、处理器和显卡的负载与温度，停止轮询内存、磁盘、网络和进程；关闭后自动恢复原有指标配置。
 - **展开模式标题栏中的控制中心按钮**：一键打开控制中心，紧凑模式保持不变。
@@ -47,17 +54,17 @@
 
 ## 系统要求与快速开始
 
-- Windows 10/11 x64。从 [Releases](https://github.com/Volmemarus362/SysPulse/releases) 下载 `SysPulse-Setup-<version>.exe` 或 `SysPulse-<version>-win-x64.zip`，并对照 `SHA256SUMS.txt` 校验 SHA-256。
-- 便携版：完整解压压缩包后运行 `SysPulse.exe`。项目没有 Authenticode 商业签名，Windows SmartScreen 可能提示风险；请先核对校验和与源码再选择允许运行。
+- Windows 10/11 x64。从 [Releases](https://github.com/Volmemarus362/PulseEye/releases) 下载 `PulseEye-Setup-<version>.exe` 或 `PulseEye-<version>-win-x64.zip`，并对照 `SHA256SUMS.txt` 校验 SHA-256。
+- 便携版：完整解压压缩包后运行 `PulseEye.exe`。项目没有 Authenticode 商业签名，Windows SmartScreen 可能提示风险；请先核对校验和与源码再选择允许运行。
 - 处理器/主板/SSD 温度及 FPS 需要传感器助手，按提示启动即可。基础的 CPU 占用、内存、显卡占用和普通磁盘活动无需管理员权限。
 
 ## 从源码构建
 
 ```powershell
-git clone https://github.com/Volmemarus362/SysPulse.git
-cd SysPulse
-dotnet build .\SysPulse.csproj -c Release
-dotnet run --project .\SysPulse.csproj -c Release
+git clone https://github.com/Volmemarus362/PulseEye.git
+cd PulseEye
+dotnet build .\PulseEye.csproj -c Release
+dotnet run --project .\PulseEye.csproj -c Release
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-release.ps1
 ```
 
@@ -65,7 +72,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-release.ps
 
 ## 安全、更新与隐私
 
-- 可选更新检查仅读取公开的 GitHub Releases；只有发现正式安装包且 SHA-256 匹配时才安装。未签名程序仍可能触发 SmartScreen，SysPulse 不会绕过 Windows 安全警告。
+- 可选更新检查仅读取公开的 GitHub Releases；只有发现正式安装包且 SHA-256 匹配时才安装。未签名程序仍可能触发 SmartScreen，PulseEye 不会绕过 Windows 安全警告。
 - 风扇控制使用 NVIDIA NVML 或 LibreHardwareMonitor 支持的控制器；退出、失去控制或温度过高时恢复固件自动模式。主板/CPU 风扇取决于检测到的控制器，部分硬件可能不支持。
 - 详见 [SECURITY.md](SECURITY.md)、[PRIVACY.md](PRIVACY.md)、[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。第三方组件包括 .NET、LibreHardwareMonitor、PresentMon、PawnIO，遵循各自许可证。
 

@@ -1,12 +1,12 @@
 using System.IO;
 using System.Runtime.InteropServices;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Снимает метку «скачано из Интернета» (Zone.Identifier) с файлов установленной копии.
 /// Windows показывает предупреждение безопасности при каждом запуске помеченного exe;
-/// после первого подтверждения SysPulse очищает метки сам, чтобы запуск из автозагрузки работал.
+/// после первого подтверждения PulseEye очищает метки сам, чтобы запуск из автозагрузки работал.
 /// </summary>
 public static class ZoneUnblocker
 {

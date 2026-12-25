@@ -4,7 +4,7 @@ using System.Text;
 using System.IO;
 using Microsoft.Win32;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Автозапуск при входе в Windows. Основной способ — HKCU\...\Run. Если запись в реестр
@@ -19,15 +19,15 @@ public static class AutoStartService
     private const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
 
     // Изолированные копии (диагностика/тесты) не должны менять автозапуск основной копии.
-    private static readonly string InstanceSuffix = SanitizeSuffix(Environment.GetEnvironmentVariable("SYSPULSE_INSTANCE_SUFFIX"));
-    private static readonly string ValueName = "SysPulse" + InstanceSuffix;
+    private static readonly string InstanceSuffix = SanitizeSuffix(Environment.GetEnvironmentVariable("PULSEEYE_INSTANCE_SUFFIX"));
+    private static readonly string ValueName = "PulseEye" + InstanceSuffix;
 
     public static string StartupShortcutPath
     {
         get
         {
             string folder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
-            string? testFolder = Environment.GetEnvironmentVariable("SYSPULSE_AUTOSTART_DIR");
+            string? testFolder = Environment.GetEnvironmentVariable("PULSEEYE_AUTOSTART_DIR");
             if (!string.IsNullOrWhiteSpace(testFolder)) folder = testFolder;
             return Path.Combine(folder, ValueName + ".lnk");
         }
@@ -102,7 +102,7 @@ public static class AutoStartService
         return string.Equals(actual?.Trim(), expected.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Явный выбор пользователя в SysPulse. Включение снимает и отметку «отключено» из Диспетчера задач.</summary>
+    /// <summary>Явный выбор пользователя в PulseEye. Включение снимает и отметку «отключено» из Диспетчера задач.</summary>
     public static bool SetEnabled(bool enabled, out LocText error)
     {
         if (!enabled) return Disable(out error);
@@ -117,7 +117,7 @@ public static class AutoStartService
         string? exe = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {
-            error = "Не удалось определить путь к SysPulse.exe.";
+            error = "Не удалось определить путь к PulseEye.exe.";
             return false;
         }
 
@@ -213,6 +213,11 @@ public static class AutoStartService
     /// </summary>
     public static bool Reconcile(bool desired)
     {
+        // Ребрендинг: убираем автозапуск прежнего имени (SysPulse), иначе после входа в Windows
+        // запускались бы две копии монитора. Изолированные экземпляры (с суффиксом) системные
+        // имена прежнего бренда не трогают.
+        if (InstanceSuffix.Length == 0) RemoveLegacyEntry("SysPulse",
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "SysPulse.lnk"));
         TryLog("reconcile desired=" + desired + " method=" + (ActiveMethod ?? "none") + " shortcut=" + StartupShortcutPath);
         if (!desired)
         {
@@ -223,6 +228,31 @@ public static class AutoStartService
         bool healthy = ActiveMethod is string method && (method != "registry" || RegistryHasExpected(expected));
         if (!healthy) Enable(out _);
         return IsEnabled();
+    }
+
+    /// <summary>
+    /// Удаляет запись автозапуска и ярлык из папки автозагрузки с указанным именем. Запись в Run
+    /// удаляется, только если она запускает SysPulse.exe: чужое значение с тем же именем остаётся.
+    /// </summary>
+    internal static void RemoveLegacyEntry(string valueName, string shortcutPath)
+    {
+        try
+        {
+            using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+            if (run?.GetValue(valueName) is string command && command.Contains("syspulse.exe", StringComparison.OrdinalIgnoreCase))
+                run.DeleteValue(valueName, throwOnMissingValue: false);
+        }
+        catch { }
+        try
+        {
+            string shortcutName = Path.GetFileName(shortcutPath);
+            using var runApproved = Registry.CurrentUser.OpenSubKey(ApprovedKey + "Run", writable: true);
+            if (runApproved?.GetValue(valueName) != null) runApproved.DeleteValue(valueName, throwOnMissingValue: false);
+            using var folderApproved = Registry.CurrentUser.OpenSubKey(ApprovedKey + "StartupFolder", writable: true);
+            if (folderApproved?.GetValue(shortcutName) != null) folderApproved.DeleteValue(shortcutName, throwOnMissingValue: false);
+        }
+        catch { }
+        try { if (File.Exists(shortcutPath)) File.Delete(shortcutPath); } catch { }
     }
 
     private static void CreateStartupShortcut(string exe)
@@ -247,7 +277,7 @@ public static class AutoStartService
             shortcutType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut,
                 new object[] { Path.GetDirectoryName(exe) ?? "" });
             shortcutType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut,
-                new object[] { Loc.T("SysPulse — системный монитор") });
+                new object[] { Loc.T("PulseEye — системный монитор") });
             shortcutType.InvokeMember("WindowStyle", BindingFlags.SetProperty, null, shortcut, new object[] { 1 });
             shortcutType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut,
                 new object[] { exe + ",0" });
@@ -269,9 +299,9 @@ public static class AutoStartService
     {
         try
         {
-            string? custom = Environment.GetEnvironmentVariable("SYSPULSE_DATA_DIR");
+            string? custom = Environment.GetEnvironmentVariable("PULSEEYE_DATA_DIR");
             string dir = string.IsNullOrWhiteSpace(custom)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse")
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PulseEye")
                 : custom;
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, "autostart.log");

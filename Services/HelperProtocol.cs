@@ -1,4 +1,4 @@
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>Показания GPU из LibreHardwareMonitor (повышенный помощник) — опора для AMD Radeon и Intel Arc.</summary>
 public sealed class HelperGpuReading
@@ -141,6 +141,6 @@ public sealed class HelperDiskTemp
 
 public static class HelperProtocol
 {
-    public const string PipeName = "SysPulse.Sensors.Helper.v1";
+    public const string PipeName = "PulseEye.Sensors.Helper.v1";
     public const string HelperArgument = "--helper";
 }

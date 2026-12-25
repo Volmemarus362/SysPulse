@@ -5,8 +5,8 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Threading;
-using SysPulse;
-using SysPulse.Services;
+using PulseEye;
+using PulseEye.Services;
 
 /// <summary>
 /// Собирает настоящий Центр управления (без показа на экране), переключает язык на лету и читает весь текст
@@ -32,7 +32,7 @@ internal static class UiLanguageTests
 
     private static void Check()
     {
-        string data = Directory.CreateTempSubdirectory("syspulse-ui-").FullName;
+        string data = Directory.CreateTempSubdirectory("pulseeye-ui-").FullName;
         try
         {
             var cfg = new AppSettings { AlertsEnabled = true, WebPanelEnabled = true, WebPanelLanAccess = true, GameProfilesEnabled = true, PingEnabled = true };

@@ -1,12 +1,12 @@
 using System.Windows;
 using System.Windows.Media;
-using SysPulse.Services;
+using PulseEye.Services;
 using Color = System.Windows.Media.Color;
 using FontWeight = System.Windows.FontWeight;
 using FontWeights = System.Windows.FontWeights;
 using Point = System.Windows.Point;
 
-namespace SysPulse.Themes;
+namespace PulseEye.Themes;
 
 /// <summary>
 /// Мини-полоска телеметрии на панели задач: четыре стиля (aurora, classic, mono, curve)

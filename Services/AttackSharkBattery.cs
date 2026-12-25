@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Attack Shark X11/X6 (VID 1D57): 2.4 ГГц-донгл сообщает заряд сам, без запроса,

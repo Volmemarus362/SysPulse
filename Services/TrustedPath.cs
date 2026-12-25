@@ -2,7 +2,7 @@ using System.IO;
 using System.Security.AccessControl;
 using System.Security.Principal;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Проверки для кода, который работает с правами администратора: файл или папку, которые может изменить
@@ -90,7 +90,7 @@ public static class TrustedPath
     {
         try
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SysPulse");
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PulseEye");
             if (!Directory.Exists(dir))
             {
                 var security = new DirectorySecurity();

@@ -1,13 +1,13 @@
-PackageIdentifier: Volmemarus362.SysPulse
-PackageVersion: 3.1.7
+PackageIdentifier: Volmemarus362.PulseEye
+PackageVersion: 4.0.0
 PackageLocale: en-US
 Publisher: Volmemarus362
-PublisherUrl: https://github.com/Volmemarus362/SysPulse
-PublisherSupportUrl: https://github.com/Volmemarus362/SysPulse/issues
-PackageName: SysPulse
-PackageUrl: https://github.com/Volmemarus362/SysPulse
+PublisherUrl: https://github.com/Volmemarus362/PulseEye
+PublisherSupportUrl: https://github.com/Volmemarus362/PulseEye/issues
+PackageName: PulseEye
+PackageUrl: https://github.com/Volmemarus362/PulseEye
 License: MIT
-LicenseUrl: https://github.com/Volmemarus362/SysPulse/blob/main/LICENSE
+LicenseUrl: https://github.com/Volmemarus362/PulseEye/blob/main/LICENSE
 ShortDescription: Local injection-free system monitor, game overlay, Web SensorPanel, wireless HID battery tracker, and fan controller for Windows.
 Tags:
   - hardware-monitor

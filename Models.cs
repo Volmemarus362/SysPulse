@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Windows.Media;
-using SysPulse.Services;
+using PulseEye.Services;
 
-namespace SysPulse;
+namespace PulseEye;
 
 public enum MetricKind
 {
@@ -80,7 +80,7 @@ public sealed class AppSettings
     public string HorizontalTheme { get; set; } = "";
     /// <summary>Масштаб окна: 0.6…2.0 (100% — штатный размер).</summary>
     public double Scale { get; set; } = 1.0;
-    /// <summary>Компактный режим: только шапка SysPulse и показатели FPS / GPU / CPU.</summary>
+    /// <summary>Компактный режим: только шапка PulseEye и показатели FPS / GPU / CPU.</summary>
     public bool Compact { get; set; } = false;
     /// <summary>Язык интерфейса — один из <see cref="Loc.Languages"/>.</summary>
     public string Language { get; set; } = "ru";
@@ -244,7 +244,9 @@ public sealed class AppSettings
         PollIntervalMs = PollIntervalMs <= 0 ? 1000 : (int)Math.Clamp(Math.Round(PollIntervalMs / 250.0) * 250.0, 250, 2000);
         WindowWidth = ClampSize(WindowWidth, 140, 5000);
         WindowHeight = ClampSize(WindowHeight, 110, 5000);
-        CompactWidth = ClampSize(CompactWidth, 400, 660);
+        // Без заряда HID полоске нужно меньше места: её можно сжимать до 320 DIP,
+        // а с включённой батареей минимум остаётся 400 DIP, чтобы заряд не пропадал.
+        CompactWidth = ClampSize(CompactWidth, ShowHidBattery ? 400 : 320, 660);
         CompactHeight = ClampSize(CompactHeight, 40, 60);
         var valid = new HashSet<string>(Enum.GetNames<MetricKind>());
         MetricOrder = (MetricOrder ?? new List<string>()).Where(valid.Contains).Distinct().ToList();

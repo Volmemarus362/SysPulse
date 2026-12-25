@@ -1,6 +1,6 @@
 using System.Media;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 public enum AlertSeverity { Info, Warning, Critical }
 

@@ -3,7 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using Color = System.Windows.Media.Color;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Автономный генератор QR-кодов (ISO/IEC 18004, уровень коррекции L, режим Byte, версии 1–5 до 106 байт UTF-8).

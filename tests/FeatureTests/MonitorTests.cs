@@ -3,8 +3,8 @@ using System.IO;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
-using SysPulse;
-using SysPulse.Services;
+using PulseEye;
+using PulseEye.Services;
 
 internal static class MonitorTests
 {
@@ -399,7 +399,7 @@ internal static class MonitorTests
 
     private static void SessionFile()
     {
-        string dir = Path.Combine(Path.GetTempPath(), "syspulse-monitor-" + Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "pulseeye-monitor-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         string file = Path.Combine(dir, "session-reports.json");
         try

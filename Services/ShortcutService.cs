@@ -3,11 +3,11 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>
 /// Создание ярлыка текущего пользователя на рабочем столе. Для изолированных тестов
-/// каталог можно подменить переменной SYSPULSE_DESKTOP_DIR.
+/// каталог можно подменить переменной PULSEEYE_DESKTOP_DIR.
 /// </summary>
 public static class ShortcutService
 {
@@ -65,19 +65,19 @@ public static class ShortcutService
     {
         get
         {
-            string? testFolder = Environment.GetEnvironmentVariable("SYSPULSE_DESKTOP_DIR");
+            string? testFolder = Environment.GetEnvironmentVariable("PULSEEYE_DESKTOP_DIR");
             if (!string.IsNullOrWhiteSpace(testFolder)) return testFolder;
             return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         }
     }
 
     /// <summary>
-    /// Перенастраивает существующий ярлык SysPulse.lnk, если программы по его адресу больше нет (её перенесли или обновили).
+    /// Перенастраивает существующий ярлык PulseEye.lnk, если программы по его адресу больше нет (её перенесли или обновили).
     /// Удалённый пользователем ярлык не возвращает и рабочий ярлык на другую копию не трогает.
     /// </summary>
     public static void RepairDesktopShortcut()
     {
-        string path = Path.Combine(DesktopFolder, "SysPulse.lnk");
+        string path = Path.Combine(DesktopFolder, "PulseEye.lnk");
         if (!File.Exists(path)) return;
         string? target = null;
         object? shell = null, link = null;
@@ -107,14 +107,14 @@ public static class ShortcutService
         {
             string? exe = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
-                throw new LocException("Не удалось определить путь к SysPulse.exe.");
+                throw new LocException("Не удалось определить путь к PulseEye.exe.");
 
             string folder = DesktopFolder;
             if (string.IsNullOrWhiteSpace(folder))
                 throw new LocException("Windows не сообщила, где находится рабочий стол.");
 
             Directory.CreateDirectory(folder);
-            string path = Path.Combine(folder, "SysPulse.lnk");
+            string path = Path.Combine(folder, "PulseEye.lnk");
             Log($"attempt exe={exe} desktop={path}");
             try
             {
@@ -127,7 +127,7 @@ public static class ShortcutService
                 // Сначала собираем обычный .lnk в TEMP (не рядом с exe: каталог программы
                 // может быть только для чтения), затем пробуем два независимых способа доставки.
                 Log("native save to desktop failed: " + directError.Message);
-                string temp = Path.Combine(Path.GetTempPath(), $"SysPulse-{Guid.NewGuid():N}.lnk");
+                string temp = Path.Combine(Path.GetTempPath(), $"PulseEye-{Guid.NewGuid():N}.lnk");
                 bool tempSaved = false;
                 try
                 {
@@ -216,7 +216,7 @@ public static class ShortcutService
                 "$sc=$ws.CreateShortcut(" + Q(path) + ");" +
                 "$sc.TargetPath=" + Q(exe) + ";" +
                 "$sc.WorkingDirectory=" + Q(work) + ";" +
-                "$sc.Description='SysPulse - system monitor';" +
+                "$sc.Description='PulseEye - system monitor';" +
                 "$sc.IconLocation=" + Q(exe + ",0") + ";" +
                 "$sc.WindowStyle=1;$sc.Save();";
             string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
@@ -249,11 +249,11 @@ public static class ShortcutService
 
     private static void TrySaveManagedLink(string path, string exe)
     {
-        string temp = Path.Combine(Path.GetTempPath(), $"SysPulse-managed-{Guid.NewGuid():N}.lnk");
+        string temp = Path.Combine(Path.GetTempPath(), $"PulseEye-managed-{Guid.NewGuid():N}.lnk");
         try
         {
             string work = Path.GetDirectoryName(exe) ?? "";
-            byte[] bytes = BuildShellLink(exe, work, "SysPulse");
+            byte[] bytes = BuildShellLink(exe, work, "PulseEye");
             try
             {
                 File.WriteAllBytes(path, bytes);
@@ -342,9 +342,9 @@ public static class ShortcutService
     {
         try
         {
-            string? custom = Environment.GetEnvironmentVariable("SYSPULSE_DATA_DIR");
+            string? custom = Environment.GetEnvironmentVariable("PULSEEYE_DATA_DIR");
             string dir = string.IsNullOrWhiteSpace(custom)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse")
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PulseEye")
                 : custom;
             Directory.CreateDirectory(dir);
             string log = Path.Combine(dir, "shortcut.log");
@@ -364,7 +364,7 @@ public static class ShortcutService
             link.SetPath(exe);
             link.SetArguments("");
             link.SetWorkingDirectory(Path.GetDirectoryName(exe) ?? "");
-            link.SetDescription(Loc.T("SysPulse — системный монитор"));
+            link.SetDescription(Loc.T("PulseEye — системный монитор"));
             link.SetIconLocation(exe, 0);
             link.SetShowCmd(1); // SW_SHOWNORMAL
             ((IPersistFile)link).Save(path, true);

@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 public sealed class NetworkReading
 {

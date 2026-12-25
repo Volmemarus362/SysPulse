@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 /// <summary>Состояние тихого запуска для интерфейса.</summary>
 public enum HelperTaskState
@@ -12,21 +12,21 @@ public enum HelperTaskState
     NotInstalled,
     /// <summary>Задача создана для этого exe — помощник запустится без окна UAC.</summary>
     Ready,
-    /// <summary>Задача есть, но указывает на другую копию SysPulse или изменена.</summary>
+    /// <summary>Задача есть, но указывает на другую копию PulseEye или изменена.</summary>
     OtherCopy,
 }
 
 /// <summary>
-/// Опциональный запуск повышенного помощника датчиков без окна UAC: задача SysPulseSensorHelper в Планировщике
-/// заданий с наивысшими правами, которую SysPulse запускает по требованию.
+/// Опциональный запуск повышенного помощника датчиков без окна UAC: задача PulseEyeSensorHelper в Планировщике
+/// заданий с наивысшими правами, которую PulseEye запускает по требованию.
 /// Задача с такими правами опасна, если её exe может подменить обычная программа, поэтому она создаётся
 /// и используется только для копии в Program Files, где менять файлы вправе лишь администраторы.
 /// </summary>
 public static class ScheduledTaskHelper
 {
-    public const string TaskName = "SysPulseSensorHelper";
+    public const string TaskName = "PulseEyeSensorHelper";
 
-    /// <summary>Ключи повышенного запуска SysPulse.exe, который создаёт или удаляет задачу. Второй аргумент — SID пользователя.</summary>
+    /// <summary>Ключи повышенного запуска PulseEye.exe, который создаёт или удаляет задачу. Второй аргумент — SID пользователя.</summary>
     public const string InstallArgument = "--install-helper-task";
     public const string RemoveArgument = "--remove-helper-task";
     private const int ExitOk = 0, ExitFailed = 1, ExitOtherAccount = 2, ExitNotProtected = 3;
@@ -128,7 +128,7 @@ public static class ScheduledTaskHelper
 
     /// <summary>
     /// Проверяет по XML-описанию задачи Планировщика (независимо от языка Windows),
-    /// что задача SysPulseSensorHelper существует, указывает точно на expectedExePath
+    /// что задача PulseEyeSensorHelper существует, указывает точно на expectedExePath
     /// и этот путь находится в защищённой папке Program Files.
     /// </summary>
     public static bool VerifyTaskTargetMatches(string? expectedExePath)
@@ -210,7 +210,7 @@ public static class ScheduledTaskHelper
         System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
         System.Xml.Linq.XElement E(string name, params object[] content) => new(ns + name, content);
         var task = E("Task", new System.Xml.Linq.XAttribute("version", "1.2"),
-            E("RegistrationInfo", E("Description", "SysPulse: sensor helper without a UAC prompt"), E("URI", "\\" + TaskName)),
+            E("RegistrationInfo", E("Description", "PulseEye: sensor helper without a UAC prompt"), E("URI", "\\" + TaskName)),
             E("Principals", E("Principal", new System.Xml.Linq.XAttribute("id", "Author"),
                 E("UserId", userSid), E("LogonType", "InteractiveToken"), E("RunLevel", "HighestAvailable"))),
             E("Settings",
@@ -224,7 +224,7 @@ public static class ScheduledTaskHelper
     }
 
     /// <summary>
-    /// Выполняется в повышенном процессе (SysPulse.exe --install-helper-task / --remove-helper-task).
+    /// Выполняется в повышенном процессе (PulseEye.exe --install-helper-task / --remove-helper-task).
     /// Описание задачи пишется в папку, доступную на запись только администраторам: иначе его можно было бы
     /// подменить между записью и чтением.
     /// </summary>
@@ -259,15 +259,15 @@ public static class ScheduledTaskHelper
         catch { return ExitFailed; }
     }
 
-    /// <summary>Доступен ли тихий запуск этой копии SysPulse; если нет — почему.</summary>
+    /// <summary>Доступен ли тихий запуск этой копии PulseEye; если нет — почему.</summary>
     public static bool CanInstall(string? exePath, out LocText reason)
     {
         reason = LocText.Empty;
-        if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath)) reason = "Не удалось определить путь к SysPulse.exe.";
+        if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath)) reason = "Не удалось определить путь к PulseEye.exe.";
         else if (!IsPathProtectedForElevatedTask(exePath))
-            reason = "Недоступно для этой копии: она лежит не в Program Files, и её exe может подменить любая программа. Выберите установку для всех пользователей в SysPulse-Setup.";
+            reason = "Недоступно для этой копии: она лежит не в Program Files, и её exe может подменить любая программа. Выберите установку для всех пользователей в PulseEye-Setup.";
         else if (!TrustedPath.IsProgramTamperProof(exePath))
-            reason = "Недоступно: файлы SysPulse в Program Files может изменить обычная программа (так бывает, если папку перенесли вручную). Переустановите SysPulse через SysPulse-Setup для всех пользователей.";
+            reason = "Недоступно: файлы PulseEye в Program Files может изменить обычная программа (так бывает, если папку перенесли вручную). Переустановите PulseEye через PulseEye-Setup для всех пользователей.";
         return reason.IsEmpty;
     }
 
@@ -285,7 +285,7 @@ public static class ScheduledTaskHelper
         string? exe = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(exe))
         {
-            message = "Не удалось определить путь к SysPulse.exe.";
+            message = "Не удалось определить путь к PulseEye.exe.";
             return false;
         }
         return RunSelfElevated(exe, RemoveArgument, "Задача тихого запуска удалена.", out message);
@@ -315,7 +315,7 @@ public static class ScheduledTaskHelper
             {
                 ExitOk => successText,
                 ExitOtherAccount => "UAC подтверждён другой учётной записью. Тихий запуск работает, только если ваша учётная запись сама входит в группу администраторов.",
-                ExitNotProtected => "Недоступно: файлы SysPulse в Program Files может изменить обычная программа (так бывает, если папку перенесли вручную). Переустановите SysPulse через SysPulse-Setup для всех пользователей.",
+                ExitNotProtected => "Недоступно: файлы PulseEye в Program Files может изменить обычная программа (так бывает, если папку перенесли вручную). Переустановите PulseEye через PulseEye-Setup для всех пользователей.",
                 _ => new LocText("Планировщик заданий вернул ошибку (код {0}).", p.ExitCode),
             };
             return p.ExitCode == ExitOk;

@@ -11,18 +11,18 @@ using System.Windows.Threading;
 using System.Windows.Shell;
 using System.Windows.Interop;
 using Microsoft.Win32;
-using SysPulse.Controls;
-using SysPulse.Services;
-using SysPulse.Services.Fans;
+using PulseEye.Controls;
+using PulseEye.Services;
+using PulseEye.Services.Fans;
 using Color = System.Windows.Media.Color;
 using Brush = System.Windows.Media.Brush;
 using FontFamily = System.Windows.Media.FontFamily;
 using Button = System.Windows.Controls.Button;
 using Path = System.IO.Path;
 
-namespace SysPulse;
+namespace PulseEye;
 
-/// <summary>Центр управления SysPulse: диагностика, история, процессы, отчёты, вентиляторы, веб-панель, профили игр и настройки.</summary>
+/// <summary>Центр управления PulseEye: диагностика, история, процессы, отчёты, вентиляторы, веб-панель, профили игр и настройки.</summary>
 public sealed class ControlCenterWindow : Window
 {
     public const int SettingsTabIndex = 8;
@@ -153,7 +153,7 @@ public sealed class ControlCenterWindow : Window
         _profiles = profiles;
         _lhmFans = new FanControlService(_monitor.Helper);
 
-        Title = Loc.T("SysPulse — Центр управления");
+        Title = Loc.T("PulseEye — Центр управления");
         Width = 1120;
         Height = 760;
         MinWidth = 920;
@@ -197,10 +197,10 @@ public sealed class ControlCenterWindow : Window
         hg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         hg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var titlePanel = new StackPanel();
-        _headerTitle = new TextBlock { Text = Loc.T("SysPulse · Центр управления"), FontSize = 24, FontWeight = FontWeights.Bold, Foreground = Ink };
+        _headerTitle = new TextBlock { Text = Loc.T("PulseEye · Центр управления"), FontSize = 24, FontWeight = FontWeights.Bold, Foreground = Ink };
         titlePanel.Children.Add(_headerTitle);
         string appVersion = typeof(ControlCenterWindow).Assembly.GetName().Version?.ToString(3) ?? "3.0.0";
-        titlePanel.Children.Add(new TextBlock { Text = $"NVIDIA + AMD + Intel · Zero-Injection ETW · SysPulse {appVersion}", FontSize = 12, Foreground = Muted, Margin = new Thickness(0, 4, 0, 0) });
+        titlePanel.Children.Add(new TextBlock { Text = $"NVIDIA + AMD + Intel · Zero-Injection ETW · PulseEye {appVersion}", FontSize = 12, Foreground = Muted, Margin = new Thickness(0, 4, 0, 0) });
         Grid.SetColumn(titlePanel, 0);
         hg.Children.Add(titlePanel);
         var rightBar = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -331,8 +331,8 @@ public sealed class ControlCenterWindow : Window
 
     private void ApplyLanguageChrome()
     {
-        Title = Loc.T("SysPulse — Центр управления");
-        _headerTitle.Text = Loc.T("SysPulse · Центр управления");
+        Title = Loc.T("PulseEye — Центр управления");
+        _headerTitle.Text = Loc.T("PulseEye · Центр управления");
         if (_capMin != null) _capMin.ToolTip = Loc.T("Свернуть");
         if (_capMax != null) _capMax.ToolTip = Loc.T("Развернуть");
         if (_capClose != null) _capClose.ToolTip = Loc.T("Закрыть");
@@ -489,7 +489,7 @@ public sealed class ControlCenterWindow : Window
         // Пока NVML переподключается, часть показаний идёт из запасного источника, поэтому GpuOk здесь ещё не «подключено».
         Set("nvml", s.GpuRecovering ? Loc.Format("Переподключение… {0}", s.GpuRecoveryAttempts) : s.GpuOk ? Loc.T("Подключено") : Loc.T("Ожидание"));
         _values["nvml"].Foreground = s.GpuRecovering ? Amber : s.GpuOk ? Good : Bad;
-        Set("gpu_name", s.GpuOk ? s.GpuTitle : Loc.T("Видеокарта пока не отвечает. SysPulse подключится к ней сам."));
+        Set("gpu_name", s.GpuOk ? s.GpuTitle : Loc.T("Видеокарта пока не отвечает. PulseEye подключится к ней сам."));
         Set("gpu_status", s.GpuStatus.IsEmpty ? "—" : s.GpuStatus);
         Set("throttle", nvml ? ReasonList(s.GpuThrottleText) : s.GpuOk ? none : "—");
         _values["throttle"].Foreground = s.GpuOk && (s.GpuThrottleThermal || s.GpuThrottlePower || s.GpuThrottleReliability) ? Amber : Ink;
@@ -794,13 +794,13 @@ public sealed class ControlCenterWindow : Window
                 var ended = _sessions.EndSession();
                 RefreshReports();
                 if (ended != null && ended.DurationSeconds < SessionAnalyzer.MinStoredSeconds)
-                    MessageBox.Show(this, Loc.Format("Сессия короче {0} с, поэтому отчёт не сохранён.", (int)SessionAnalyzer.MinStoredSeconds), "SysPulse", MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox.Show(this, Loc.Format("Сессия короче {0} с, поэтому отчёт не сохранён.", (int)SessionAnalyzer.MinStoredSeconds), "PulseEye", MessageBoxButton.OK, MessageBoxImage.Information);
             }),
             MakeButton("Экспорт отчётов .md…", (_, _) => _ = ExportReportsAsync()),
             MakeButton("Экспорт JSON…", (_, _) => _ = ExportReportsJsonAsync()),
             MakeButton("Очистить историю", (_, _) =>
             {
-                if (MessageBox.Show(this, Loc.T("Удалить сохранённые отчёты игровых сессий?"), "SysPulse", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                if (MessageBox.Show(this, Loc.T("Удалить сохранённые отчёты игровых сессий?"), "PulseEye", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 _sessions.ClearReports();
                 RefreshReports();
             }),
@@ -906,7 +906,7 @@ public sealed class ControlCenterWindow : Window
         _reportRows.Children.Clear();
         if (reps.Count == 0)
         {
-            _reportRows.Children.Add(EmptyCard("Отчётов пока нет. Они сохраняются в папке данных SysPulse (session-reports.json)."));
+            _reportRows.Children.Add(EmptyCard("Отчётов пока нет. Они сохраняются в папке данных PulseEye (session-reports.json)."));
             return;
         }
         foreach (var r in reps.Take(MaxReportCards)) _reportRows.Children.Add(BuildReportCard(r));
@@ -1122,7 +1122,7 @@ public sealed class ControlCenterWindow : Window
         hystRow.Children.Add(_fanHysteresisBox);
         sp.Children.Add(hystRow);
         sp.Children.Add(ButtonRow(10, MakeButton("Применить режим", (_, _) => ApplyFanFromUi()), MakeButton("Вернуть авто", (_, _) => ReturnFanAuto())));
-        sp.Children.Add(Note("Кривые повышают обороты ступенями с гистерезисом. Режимы «Вручную» и «Максимум» действуют, пока вы не выберете другой. При выходе из SysPulse, потере связи с видеокартой, перегреве или ошибке команды управление сразу возвращается прошивке."));
+        sp.Children.Add(Note("Кривые повышают обороты ступенями с гистерезисом. Режимы «Вручную» и «Максимум» действуют, пока вы не выберете другой. При выходе из PulseEye, потере связи с видеокартой, перегреве или ошибке команды управление сразу возвращается прошивке."));
         panel.Children.Add(ctrl);
 
         // Быстрый лимит мощности GPU
@@ -1156,9 +1156,9 @@ public sealed class ControlCenterWindow : Window
             {
                 var r = await _lhmFans.ReleaseAllAsync();
                 if (r.Ok) _lhmPending.Clear();
-                return r.Ok ? new LocText("Все каналы, которыми управлял SysPulse, возвращены прошивке.") : r.Message;
+                return r.Ok ? new LocText("Все каналы, которыми управлял PulseEye, возвращены прошивке.") : r.Message;
             }))));
-        hsp.Children.Add(Note("Заданные здесь обороты действуют, пока открыт Центр управления: при закрытии окна SysPulse возвращает каналы прошивке. Он не перехватывает каналы при запуске и не трогает чужие настройки, а датчики без управления показывает без ползунка."));
+        hsp.Children.Add(Note("Заданные здесь обороты действуют, пока открыт Центр управления: при закрытии окна PulseEye возвращает каналы прошивке. Он не перехватывает каналы при запуске и не трогает чужие настройки, а датчики без управления показывает без ползунка."));
         panel.Children.Add(hw);
         return Scroll(panel);
     }
@@ -1296,7 +1296,7 @@ public sealed class ControlCenterWindow : Window
         else if (s.GpuOk)
             _fanCapText.Text = card + "\n" + Loc.Format("Управление кулером недоступно: {0}", cap.Message);
         else
-            _fanCapText.Text = Loc.T("Видеокарта сейчас не отвечает. SysPulse повторит подключение сам, как только драйвер станет доступен.")
+            _fanCapText.Text = Loc.T("Видеокарта сейчас не отвечает. PulseEye повторит подключение сам, как только драйвер станет доступен.")
                 + (s.GpuStatus.IsEmpty ? "" : "\n" + s.GpuStatus);
         _fanStatusText.Text = Loc.Format("Текущий режим: {0}", _monitor.GpuFanStatus)
             + (_profiles?.OverridesFan == true ? "\n" + Loc.T("Режим временно задан профилем игры. После выхода вернётся ваш.") : "");
@@ -1361,7 +1361,7 @@ public sealed class ControlCenterWindow : Window
             {
                 "software" => d.AppliedPercent is double applied ? Loc.Format("задано {0:0.#}%", applied) : Loc.T("задано программой"),
                 "auto" => Loc.T("авто · прошивка"),
-                "undefined" => Loc.T("прошивка · SysPulse не управлял"),
+                "undefined" => Loc.T("прошивка · PulseEye не управлял"),
                 _ => d.Mode,
             };
             string current = d.CurrentPercent is double cur ? $"{Fmt.N(cur, "0.#")}%" : Loc.T("нет датчика %");
@@ -1472,7 +1472,7 @@ public sealed class ControlCenterWindow : Window
         _batteryRows.Children.Clear();
         if (devices.Count == 0)
         {
-            _batteryRows.Children.Add(EmptyCard("Устройств с известным уровнем заряда нет. Это нормально, если мышь или клавиатура подключены по проводу, выключены или не сообщают заряд. SysPulse не показывает такие устройства, чтобы не выводить выдуманные проценты."));
+            _batteryRows.Children.Add(EmptyCard("Устройств с известным уровнем заряда нет. Это нормально, если мышь или клавиатура подключены по проводу, выключены или не сообщают заряд. PulseEye не показывает такие устройства, чтобы не выводить выдуманные проценты."));
             return;
         }
         foreach (var d in devices) _batteryRows.Children.Add(BuildBatteryCard(d));
@@ -1652,7 +1652,7 @@ public sealed class ControlCenterWindow : Window
         sp.Children.Add(SubSection("Профили отдельных игр"));
         _profilesEditor = new GameProfilesEditor(_settings, SaveApply, _profilesEditor);
         sp.Children.Add(_profilesEditor);
-        sp.Children.Add(Note("Профиль действует, пока игра запущена, а после выхода SysPulse возвращает прежние значения. Всё, что вы поменяли во время игры сами, остаётся как есть."));
+        sp.Children.Add(Note("Профиль действует, пока игра запущена, а после выхода PulseEye возвращает прежние значения. Всё, что вы поменяли во время игры сами, остаётся как есть."));
         return Card(sp);
     }
 
@@ -1752,7 +1752,7 @@ public sealed class ControlCenterWindow : Window
         {
             HelperTaskState.Unknown => (Loc.T("Проверяем Планировщик заданий…"), Muted),
             HelperTaskState.Ready => (Loc.T("Включено: помощник датчиков запускается без окна UAC."), Good),
-            HelperTaskState.OtherCopy => (Loc.T("Задача в Планировщике относится к другой копии SysPulse, поэтому эта копия её не использует."), Amber),
+            HelperTaskState.OtherCopy => (Loc.T("Задача в Планировщике относится к другой копии PulseEye, поэтому эта копия её не использует."), Amber),
             _ when !canInstall => (reason.ToString(), Amber),
             _ => (Loc.T("Выключено: при запуске помощника Windows показывает окно UAC."), Muted),
         };
@@ -1897,7 +1897,7 @@ public sealed class ControlCenterWindow : Window
         var sp2 = new StackPanel();
         sp2.Children.Add(Section("ТРЕЙ И ГОРЯЧИЕ КЛАВИШИ"));
         var trayRow = FormRow("Значок в системном трее");
-        trayRow.Children.Add(Choice(260, () => _settings.TrayIconMode, v => _settings.TrayIconMode = (string)v, ("Логотип SysPulse", "default"), ("Температура GPU", "gpu_temp"), ("Температура CPU", "cpu_temp"), ("Занятость RAM", "ram")));
+        trayRow.Children.Add(Choice(260, () => _settings.TrayIconMode, v => _settings.TrayIconMode = (string)v, ("Логотип PulseEye", "default"), ("Температура GPU", "gpu_temp"), ("Температура CPU", "cpu_temp"), ("Занятость RAM", "ram")));
         sp2.Children.Add(trayRow);
         sp2.Children.Add(Toggle("Глобальные горячие клавиши включены", () => _settings.HotkeysEnabled, v => _settings.HotkeysEnabled = v));
         sp2.Children.Add(HotkeyRow("Открыть настройки", () => _settings.HotkeySettings, v => _settings.HotkeySettings = v));
@@ -1916,7 +1916,7 @@ public sealed class ControlCenterWindow : Window
         var historyRow = FormRow("История графиков в памяти");
         historyRow.Children.Add(Choice(180, () => _settings.HistoryMinutes, v => _settings.HistoryMinutes = (int)v, MinuteOptions(15, 30, 60, 120, 240, 720)));
         sp3.Children.Add(historyRow);
-        sp3.Children.Add(Toggle("Включать выбранный режим кулера при старте SysPulse", () => _settings.FanApplyOnStart, v => _settings.FanApplyOnStart = v));
+        sp3.Children.Add(Toggle("Включать выбранный режим кулера при старте PulseEye", () => _settings.FanApplyOnStart, v => _settings.FanApplyOnStart = v));
         var open = MakeButton("Открыть полные настройки", (_, _) => SelectPage(SettingsTabIndex));
         open.HorizontalAlignment = HorizontalAlignment.Left;
         open.Margin = new Thickness(0, 14, 0, 0);
@@ -1931,7 +1931,7 @@ public sealed class ControlCenterWindow : Window
     private FrameworkElement BuildUpdatesCard()
     {
         var sp = new StackPanel();
-        sp.Children.Add(Section("ОБНОВЛЕНИЯ SYSPULSE"));
+        sp.Children.Add(Section("ОБНОВЛЕНИЯ PULSEEYE"));
         _updateStatus = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) };
         sp.Children.Add(_updateStatus);
         _updateCheckButton = MakeButton("Проверить обновления", (_, _) => _ = CheckUpdatesAsync());
@@ -1966,7 +1966,7 @@ public sealed class ControlCenterWindow : Window
         if (canInstall) _updateInstallButton.Content = Loc.Format("Установить {0}", _updateInfo!.LatestText);
         _updateCancelButton.Visibility = _updateCancel != null ? Visibility.Visible : Visibility.Collapsed;
         if (!available) { ShowLine(_updateNotes, ""); return; }
-        string about = Loc.T(canInstall ? "SysPulse скачает установщик с GitHub, проверит его по SHA-256, закроется, обновится и запустится снова."
+        string about = Loc.T(canInstall ? "PulseEye скачает установщик с GitHub, проверит его по SHA-256, закроется, обновится и запустится снова."
             : hasInstaller ? "Эта копия работает без установки, поэтому сама не обновляется: скачайте новый архив со страницы релиза."
             : "К этому релизу ещё не приложен установщик. Загляните на страницу релиза.");
         string notes = UpdateService.NotesPreview(_updateInfo!);
@@ -2003,8 +2003,8 @@ public sealed class ControlCenterWindow : Window
     {
         if (_updateBusy || _updateInfo is not { Ok: true, UpdateAvailable: true, Installer: not null } info) return;
         var answer = MessageBox.Show(this,
-            Loc.Format("Скачать и установить SysPulse {0}?", info.LatestText) + "\n\n" + Loc.T("SysPulse закроется, установщик заменит файлы и запустит новую версию. Настройки сохранятся."),
-            Loc.T("SysPulse · обновление"), MessageBoxButton.YesNo, MessageBoxImage.Question);
+            Loc.Format("Скачать и установить PulseEye {0}?", info.LatestText) + "\n\n" + Loc.T("PulseEye закроется, установщик заменит файлы и запустит новую версию. Настройки сохранятся."),
+            Loc.T("PulseEye · обновление"), MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes || _updateBusy) return;
         _updateBusy = true;
         using var cancel = new CancellationTokenSource();
@@ -2052,7 +2052,7 @@ public sealed class ControlCenterWindow : Window
         {
             if (!HotkeyBinding.TryParse(box.Text, out var parsed)) _hkNote = ("Такое сочетание не подходит. Пример: Ctrl+Alt+S", Bad);
             else if (parsed.Text != get() && new[] { _settings.HotkeySettings, _settings.HotkeyClickThrough, _settings.HotkeyToggleCompact }.Contains(parsed.Text))
-                _hkNote = (new LocText("Сочетание {0} уже назначено другому действию SysPulse.", parsed.Text), Bad);
+                _hkNote = (new LocText("Сочетание {0} уже назначено другому действию PulseEye.", parsed.Text), Bad);
             else
             {
                 set(parsed.Text);
@@ -2068,17 +2068,17 @@ public sealed class ControlCenterWindow : Window
 
     private void SaveApply() { _settings.Normalize(); _apply(); }
     // ───────────────────────── Export ─────────────────────────
-    private void ShowInfo(string text) => MessageBox.Show(this, text, "SysPulse", MessageBoxButton.OK, MessageBoxImage.Information);
-    private void ShowSaveError(Exception ex) => MessageBox.Show(this, Loc.Format("Не удалось сохранить файл: {0}", LocText.From(ex)), "SysPulse", MessageBoxButton.OK, MessageBoxImage.Warning);
+    private void ShowInfo(string text) => MessageBox.Show(this, text, "PulseEye", MessageBoxButton.OK, MessageBoxImage.Information);
+    private void ShowSaveError(Exception ex) => MessageBox.Show(this, Loc.Format("Не удалось сохранить файл: {0}", LocText.From(ex)), "PulseEye", MessageBoxButton.OK, MessageBoxImage.Warning);
 
     private async Task ExportCsvAsync()
     {
         string? lastDirectory = string.IsNullOrWhiteSpace(_settings.LastCsvDirectory) ? null : Path.GetDirectoryName(_settings.LastCsvDirectory);
         var dlg = new SaveFileDialog
         {
-            Title = Loc.T("Экспорт истории SysPulse"),
+            Title = Loc.T("Экспорт истории PulseEye"),
             Filter = Loc.T("Таблица CSV") + " (*.csv)|*.csv",
-            FileName = $"SysPulse-history-{DateTime.Now:yyyyMMdd-HHmm}.csv",
+            FileName = $"PulseEye-history-{DateTime.Now:yyyyMMdd-HHmm}.csv",
             InitialDirectory = Directory.Exists(lastDirectory) ? lastDirectory : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
         };
         if (dlg.ShowDialog(this) != true) return;
@@ -2095,7 +2095,7 @@ public sealed class ControlCenterWindow : Window
 
     private async Task ExportReportsAsync()
     {
-        var dlg = new SaveFileDialog { Title = Loc.T("Экспорт отчётов SysPulse"), Filter = "Markdown (*.md)|*.md", FileName = $"SysPulse-sessions-{DateTime.Now:yyyyMMdd}.md" };
+        var dlg = new SaveFileDialog { Title = Loc.T("Экспорт отчётов PulseEye"), Filter = "Markdown (*.md)|*.md", FileName = $"PulseEye-sessions-{DateTime.Now:yyyyMMdd}.md" };
         if (dlg.ShowDialog(this) != true) return;
         var reps = _sessions.GetReports();
         try
@@ -2111,7 +2111,7 @@ public sealed class ControlCenterWindow : Window
         string none = Loc.T("н/д");
         string N(double? value) => value is double v ? Fmt.N(v, "0.0") : none;
         var sb = new StringBuilder();
-        sb.AppendLine("# " + Loc.T("SysPulse · отчёты игровых сессий")).AppendLine();
+        sb.AppendLine("# " + Loc.T("PulseEye · отчёты игровых сессий")).AppendLine();
         sb.AppendLine(Loc.Format("Сформировано: {0}. Отчётов: {1}.", now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), reps.Count)).AppendLine();
         foreach (var r in reps)
         {
@@ -2142,7 +2142,7 @@ public sealed class ControlCenterWindow : Window
 
     private async Task ExportReportsJsonAsync()
     {
-        var dlg = new SaveFileDialog { Title = Loc.T("Экспорт отчётов SysPulse"), Filter = "JSON (*.json)|*.json", FileName = $"SysPulse-sessions-{DateTime.Now:yyyyMMdd}.json" };
+        var dlg = new SaveFileDialog { Title = Loc.T("Экспорт отчётов PulseEye"), Filter = "JSON (*.json)|*.json", FileName = $"PulseEye-sessions-{DateTime.Now:yyyyMMdd}.json" };
         if (dlg.ShowDialog(this) != true) return;
         try
         {

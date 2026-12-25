@@ -7,7 +7,7 @@ using Point = System.Windows.Point;
 using FontWeight = System.Windows.FontWeight;
 using FontWeights = System.Windows.FontWeights;
 
-namespace SysPulse.Themes;
+namespace PulseEye.Themes;
 
 internal enum HorizonPanelKind { GpuLoad, GpuTemp, GpuHotspot, CpuLoad, CpuTemp, CpuCores, RamUsage, RamSpeed, Fps, GpuMemory, GpuPower, Storage, Board, Network, Ping }
 
@@ -20,7 +20,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
 {
     private readonly HorizonPalette _pal;
     private readonly StudioLook _k;
-    private Rect? _toggle, _hide, _center;
+    private Rect? _toggle, _hide, _center, _battery;
     private static readonly (StudioCardKind K, int Bit)[] NoBits = Array.Empty<(StudioCardKind, int)>();
 
     public StudioHorizonTheme(HorizonPalette p)
@@ -40,6 +40,7 @@ internal sealed class StudioHorizonTheme : WidgetTheme
     public override Rect? ToggleButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => _toggle;
     public override Rect? HideButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => _hide;
     public override Rect? CenterButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => _center;
+    public override Rect? BatteryButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => _battery;
 
     private static bool On(AppSettings cfg, MetricKind k) => cfg.IsEnabled(k);
     private int Priority(AppSettings cfg, params MetricKind[] kinds)
@@ -117,14 +118,16 @@ internal sealed class StudioHorizonTheme : WidgetTheme
         if (cfg.Compact)
         {
             StudioCompact.Render(p, width, height, s, cfg, _k);
-        _toggle = StudioCompact.Toggle;
-        _hide = StudioCompact.Hide;
-        _center = StudioCompact.Center;
+            _toggle = StudioCompact.Toggle;
+            _hide = StudioCompact.Hide;
+            _center = StudioCompact.Center;
+            _battery = StudioCompact.Battery;
             return;
         }
         StudioDraw.Backdrop(p, _k, width, height, cfg);
         var hd = StudioDraw.Header(p, _k, width, height, s, cfg);
         _toggle = hd.Toggle; _hide = hd.Hide; _center = hd.Center;
+        _battery = null;
         var panels = Panels(s, cfg);
         double aw = width - 2 * hd.Pad, ah = height - hd.ContentTop - hd.Bottom;
         double x0 = hd.Pad, y0 = hd.ContentTop;

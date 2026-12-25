@@ -4,7 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 public sealed record FpsReading(
     bool Ok,
@@ -134,7 +134,7 @@ public sealed class FpsTracker : IDisposable
         "chrome", "msedge", "firefox", "opera", "brave", "yandex", "browser", "iexplore",
         "Discord", "Telegram", "WhatsApp", "slack", "Teams", "ms-teams", "Skype",
         "steam", "steamwebhelper", "EpicGamesLauncher", "EpicWebHelper", "Battle.net",
-        "SysPulse", "powershell", "pwsh", "conhost", "WindowsTerminal", "OpenConsole",
+        "PulseEye", "powershell", "pwsh", "conhost", "WindowsTerminal", "OpenConsole",
         "NVIDIA Overlay", "nvsphelper64", "RadeonSoftware", "ArmouryCrate.UserSessionHelper",
         // Браузеры и встроенные веб-окна
         "msedgewebview2", "opera_gx", "vivaldi", "librewolf", "waterfox", "thorium", "chromium",
@@ -235,7 +235,7 @@ public sealed class FpsTracker : IDisposable
             {
                 FileName = exe,
                 // PresentMon 2.x --v2_metrics отдаёт FrameTime, GPUBusy, GPUTime, CPUBusy и т.д.
-                Arguments = "--output_stdout --no_console_stats --v2_metrics --session_name SysPulseFps --stop_existing_session",
+                Arguments = "--output_stdout --no_console_stats --v2_metrics --session_name PulseEyeFps --stop_existing_session",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
@@ -286,7 +286,7 @@ public sealed class FpsTracker : IDisposable
             }
             proc.Start();
             proc.BeginErrorReadLine();
-            var reader = new Thread(() => ReadLoop(proc, gen)) { IsBackground = true, Name = "SysPulse.PresentMonReader" };
+            var reader = new Thread(() => ReadLoop(proc, gen)) { IsBackground = true, Name = "PulseEye.PresentMonReader" };
             reader.Start();
         }
         catch (Exception ex)

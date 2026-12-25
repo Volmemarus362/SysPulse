@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 public sealed class MemorySensor
 {

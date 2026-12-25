@@ -8,7 +8,7 @@ using Point = System.Windows.Point;
 using FontWeight = System.Windows.FontWeight;
 using FontWeights = System.Windows.FontWeights;
 
-namespace SysPulse.Themes;
+namespace PulseEye.Themes;
 
 /// <summary>Aurora — тёмно-синее «стекло» с мягким свечением, кольцевыми шкалами и плитками 2×N.</summary>
 public sealed class AuroraTheme : WidgetTheme
@@ -177,27 +177,12 @@ public sealed class AuroraTheme : WidgetTheme
     private void DrawHeader(Painter p, SensorSnapshot s, AppSettings cfg)
     {
         double x = Pad, y = TopPad;
-        var grad = new LinearGradientBrush(Teal, Violet, 45);
-        grad.Freeze();
-        p.RoundRect(grad, null, 0, x, y + 5, 26, 26, 9);
-        var pen = new Pen(Painter.Br(Painter.Col(255, 255, 255)), 2.0) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-        pen.Freeze();
-        var geo = new StreamGeometry();
-        using (var g = geo.Open())
-        {
-            g.BeginFigure(new Point(x + 5.5, y + 18), false, false);
-            g.PolyLineTo(new[]
-            {
-                new Point(x + 9.5, y + 18), new Point(x + 12, y + 12), new Point(x + 15, y + 23.2),
-                new Point(x + 18, y + 10), new Point(x + 20.5, y + 18), new Point(x + 24, y + 18),
-            }, true, true);
-        }
-        geo.Freeze();
-        p.Dc.DrawGeometry(null, pen, geo);
+        // Знак бренда «Янтарный пульс» — тот же рисунок, что в иконке приложения.
+        BrandMark.Draw(p, x, y + 5, 26);
 
         double right = W - Pad;
         double bs = 22, by = y + 1;
-        p.DrawText("SysPulse", x + 34, y + 1, 15.5, Painter.Br(Ink), FontWeights.SemiBold, "Segoe UI");
+        p.DrawText("PulseEye", x + 34, y + 1, 15.5, Painter.Br(Ink), FontWeights.SemiBold, "Segoe UI");
         p.DrawText(HeaderSubtitleWithHint("AURORA · SYSTEM PULSE", cfg), x + 34.5, y + 21, 7.6, Painter.Br(Painter.WithAlpha(Muted, 215)), FontWeights.SemiBold, "Segoe UI", right - x - 4);
         double leftButtonX = right - bs - (cfg.HideTongueEnabled ? bs + 6 : 0);
         p.DrawTextRight(s.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture), leftButtonX - 8, y + 6.4, 9.2, Painter.Br(Muted), FontWeights.Normal, "Bahnschrift");

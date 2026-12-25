@@ -11,7 +11,7 @@ using FontWeights = System.Windows.FontWeights;
 using FontStretches = System.Windows.FontStretches;
 using FlowDirection = System.Windows.FlowDirection;
 
-namespace SysPulse.Themes;
+namespace PulseEye.Themes;
 
 public abstract class WidgetTheme
 {
@@ -49,6 +49,8 @@ public abstract class WidgetTheme
     /// <summary>Прямоугольник кнопки полного скрытия в язычок (null, если функция выключена).</summary>
     public virtual Rect? HideButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => null;
     public virtual Rect? CenterButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => null;
+    /// <summary>Переключатель показа батареи HID в компактной полоске (null в развёрнутом окне).</summary>
+    public virtual Rect? BatteryButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => null;
 
     /// <summary>Подсказка с действующим сочетанием клик-сквозь; пусто, если горячие клавиши выключены.</summary>
     internal static string ClickThroughHint(AppSettings cfg) =>
@@ -394,7 +396,7 @@ public sealed class ThemeSpec
     public string BodyFont = "Segoe UI", NumFont = "Bahnschrift";
     public FontWeight NumWeight = FontWeights.SemiBold;
     public FontWeight LabelWeight = FontWeights.SemiBold;
-    public string HeaderTitle = "SysPulse", HeaderSubtitle = "СИСТЕМНЫЙ ПУЛЬС";
+    public string HeaderTitle = "PulseEye", HeaderSubtitle = "СИСТЕМНЫЙ ПУЛЬС";
     public double Pad = 14, Gap = 8, CardPad = 12;
     public double ShadowMargin = 0;
 }

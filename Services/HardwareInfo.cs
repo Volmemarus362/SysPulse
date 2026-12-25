@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Management;
 using Microsoft.Win32;
 
-namespace SysPulse.Services;
+namespace PulseEye.Services;
 
 public sealed class DiskMeta
 {

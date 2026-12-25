@@ -8,7 +8,7 @@ using Point = System.Windows.Point;
 using FontWeight = System.Windows.FontWeight;
 using FontWeights = System.Windows.FontWeights;
 
-namespace SysPulse.Themes;
+namespace PulseEye.Themes;
 
 internal enum StudioCardKind { Gpu, Cpu, Ram, Fps, Storage, Board, Network }
 
@@ -23,7 +23,7 @@ internal sealed class StudioCardTheme : WidgetTheme
     private const double RowGap = 8;
     private readonly ThemeSpec _spec;
     private readonly StudioLook _k;
-    private Rect? _toggle, _hide, _center;
+    private Rect? _toggle, _hide, _center, _battery;
     public StudioCardTheme(ThemeSpec spec)
     {
         _spec = spec;
@@ -42,6 +42,7 @@ internal sealed class StudioCardTheme : WidgetTheme
     public override Rect? ToggleButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => _toggle;
     public override Rect? HideButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => _hide;
     public override Rect? CenterButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => _center;
+    public override Rect? BatteryButtonBounds(SensorSnapshot s, AppSettings cfg, double ppd) => _battery;
 
     private sealed record Group(StudioCardKind Kind, double NaturalHeight, int Priority, int Flags);
 
@@ -131,6 +132,7 @@ internal sealed class StudioCardTheme : WidgetTheme
             _toggle = StudioCompact.Toggle;
             _hide = StudioCompact.Hide;
             _center = StudioCompact.Center;
+            _battery = StudioCompact.Battery;
             return;
         }
         StudioDraw.Backdrop(p, _k, width, height, cfg);
@@ -138,6 +140,7 @@ internal sealed class StudioCardTheme : WidgetTheme
         _toggle = header.Toggle;
         _hide = header.Hide;
         _center = header.Center;
+        _battery = null;
         var groups = Build(s, cfg).Groups.OrderBy(g => g.Priority).ThenBy(g => (int)g.Kind).ToList();
         double x0 = header.Pad, y0 = header.ContentTop, w = width - 2 * header.Pad, h = height - header.ContentTop - header.Bottom;
         if (w < 40 || h < 24) return;

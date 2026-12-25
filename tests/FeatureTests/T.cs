@@ -9,6 +9,9 @@ internal static class T
         else { Interlocked.Increment(ref _failed); Console.WriteLine("FAIL " + name); }
     }
 
+    /// <summary>Проверка не выполнялась: например, среда запрещает запись в HKCU\...\Run.</summary>
+    public static void Skip(string name) => Console.WriteLine("SKIP " + name);
+
     /// <summary>Исключение внутри группы — это провал группы, а не остановка всех остальных проверок.</summary>
     public static void Run(Action group)
     {

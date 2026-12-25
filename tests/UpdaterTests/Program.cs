@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.IO;
-using SysPulse.Services;
+using PulseEye.Services;
 
 static void Check(bool condition, string name)
 {
@@ -9,7 +9,7 @@ static void Check(bool condition, string name)
 }
 
 Version current = UpdateService.CurrentVersion;
-    Check(UpdateCheckResult.Format(current) == "3.1.7", "assembly version is 3.1.7: " + current);
+    Check(UpdateCheckResult.Format(current) == "4.0.0", "assembly version is 4.0.0: " + current);
 Version next = new(current.Major, current.Minor + 1, 0);
 string nextTag = "v" + UpdateCheckResult.Format(next);
 Check(UpdateService.TryParseTag("v2.5.1-beta", out var parsed) && parsed == new Version(2, 5, 1), "prerelease tag strips suffix");
@@ -18,23 +18,24 @@ Check(!UpdateService.TryParseTag("latest", out _), "invalid tag rejected");
 string json = JsonSerializer.Serialize(new
 {
     tag_name = nextTag,
-    name = "SysPulse " + UpdateCheckResult.Format(next),
+    name = "PulseEye " + UpdateCheckResult.Format(next),
     body = new string('x', 3000),
-    html_url = "https://github.com/Volmemarus362/SysPulse/releases/tag/" + nextTag,
+    html_url = "https://github.com/Volmemarus362/PulseEye/releases/tag/" + nextTag,
     assets = new object[]
     {
         new { name = "SHA256SUMS.txt", browser_download_url = "https://example.test/SHA256SUMS.txt", size = 128L },
-        new { name = $"SysPulse-Setup-{UpdateCheckResult.Format(next)}.exe", browser_download_url = "https://example.test/SysPulse-Setup-next.exe", size = 123456L },
-        new { name = $"SysPulse-{UpdateCheckResult.Format(next)}-win-x64.zip", browser_download_url = "https://example.test/archive.zip", size = 99L },
+        new { name = $"PulseEye-Setup-{UpdateCheckResult.Format(next)}.exe", browser_download_url = "https://example.test/PulseEye-Setup-next.exe", size = 123456L },
+        new { name = $"PulseEye-{UpdateCheckResult.Format(next)}-win-x64.zip", browser_download_url = "https://example.test/archive.zip", size = 99L },
     },
 });
 var newer = UpdateService.ParseReleaseJson(json, current);
 Check(newer.Ok && newer.UpdateAvailable && newer.LatestVersion == next, "newer release detected");
-Check(newer.Installer?.Name == $"SysPulse-Setup-{UpdateCheckResult.Format(next)}.exe" && newer.Checksums?.Name == "SHA256SUMS.txt", "installer and checksums selected");
+Check(newer.Installer?.Name == $"PulseEye-Setup-{UpdateCheckResult.Format(next)}.exe" && newer.Checksums?.Name == "SHA256SUMS.txt", "installer and checksums selected");
 Check(UpdateService.NotesPreview(newer).Length <= 2601 && UpdateService.NotesPreview(newer).EndsWith("…"), "release notes bounded");
 var same = UpdateService.ParseReleaseJson(json.Replace(nextTag, "v" + UpdateCheckResult.Format(current)), current);
 Check(same.Ok && !same.UpdateAvailable, "same version is not an update");
-var missing = UpdateService.ParseReleaseJson("""{"tag_name":"v3.2.0","assets":[{"name":"readme.txt","browser_download_url":"https://example.test/readme"}]}""", current);
+// Версия тега должна быть новее текущей, иначе это не «новый релиз без установщика».
+var missing = UpdateService.ParseReleaseJson($$"""{"tag_name":"{{nextTag}}","assets":[{"name":"readme.txt","browser_download_url":"https://example.test/readme"}]}""", current);
 Check(missing.Ok && missing.UpdateAvailable && missing.Installer == null && missing.Checksums == null, "missing installer handled without crash");
 var bad = UpdateService.ParseReleaseJson("not json", current);
 Check(!bad.Ok && bad.Message.Length > 0, "malformed json returns friendly error");

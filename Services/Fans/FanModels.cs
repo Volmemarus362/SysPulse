@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace SysPulse.Services.Fans;
+namespace PulseEye.Services.Fans;
 
 /// <summary>Режим работы управления вентиляторами, выбранный пользователем.</summary>
 public enum FanMode
@@ -142,7 +142,7 @@ public static class FanSafety
         Overheat => "перегрев",
         NoTemperature => "нет данных о температуре",
         ApplyError => "ошибка применения",
-        HeartbeatTimeout => "SysPulse перестал отвечать помощнику",
+        HeartbeatTimeout => "PulseEye перестал отвечать помощнику",
         HelperDisconnected => "помощник отключился",
         ConnectionLost or "client-disconnected" or "no-client" => "связь с помощником прервалась",
         Reconnect => "переподключение к помощнику",

@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace SysPulse;
+namespace PulseEye;
 
 internal static class Native
 {
