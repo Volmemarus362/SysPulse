@@ -9,8 +9,9 @@ namespace SysPulse.Services;
 /// Хранит настройки рядом с пользователем. Если основной каталог недоступен для записи
 /// (ограниченные права, песочница, портативный запуск), сохраняет в следующий доступный:
 /// %APPDATA%\SysPulse → %LOCALAPPDATA%\SysPulse → <папка с exe>\data.
-/// При загрузке выбирает самый свежий читаемый файл, поэтому настройки не теряются
-/// между запусками и не перекрываются старым файлом в Roaming.
+/// При загрузке выбирает самый свежий профиль по собственному штампу SavedAtUtc (у старых
+/// файлов — по времени изменения), поэтому настройки не теряются между запусками и не
+/// перекрываются старым файлом в Roaming.
 /// </summary>
 public sealed class SettingsService
 {
@@ -86,8 +87,8 @@ public sealed class SettingsService
         _unreadPath = null;
         _loadedDirectory = null;
 
-        // Сначала пробуем самый свежий файл. Повреждённый или недоступный файл пропускаем
-        // и переходим к следующему кандидату, а не сбрасываем настройки сразу.
+        // Читаем все существующие файлы. Повреждённый или недоступный пропускаем, а не
+        // сбрасываем настройки сразу: если рядом есть читаемый профиль, работаем с ним.
         var candidates = new List<(string Path, DateTime Modified)>();
         foreach (var dir in _directories)
         {
@@ -99,40 +100,107 @@ public sealed class SettingsService
             catch (Exception ex) { LastError = ex.Message; }
         }
 
-        foreach (var candidate in candidates.OrderByDescending(c => c.Modified))
+        // Свежесть определяем по собственному штампу профиля SavedAtUtc. Время изменения файла
+        // ненадёжно: копирование, синхронизация и переустановка его меняют, и после перезагрузки
+        // старый профиль в Roaming мог «перебить» более новый файл из запасного каталога.
+        // Профили без штампа (от старых версий) сравниваем по времени изменения файла.
+        var readable = new List<(string Path, AppSettings Settings, List<string> Dropped, DateTime Stamp, DateTime Modified)>();
+        (string Path, Exception Error, DateTime Modified)? failed = null;
+        foreach (var candidate in candidates)
         {
             try
             {
                 string json = ReadWithRetry(candidate.Path);
                 var loaded = Parse(json, out var dropped);
                 loaded.Normalize();
-                LoadedFromPath = candidate.Path;
-                _loadedDirectory = Path.GetDirectoryName(candidate.Path);
-                if (dropped.Count > 0)
-                {
-                    string copy = BackUp(candidate.Path);
-                    LoadProblem = new LocText("Часть настроек не прочиталась и сброшена: {0}. Копия прежнего файла: {1}", string.Join(", ", dropped), copy);
-                    // Иначе та же копия и то же сообщение появлялись бы при каждом запуске.
-                    if (copy != "—") Save(loaded);
-                }
-                return loaded;
+                DateTime stamp = loaded.SavedAtUtc?.ToUniversalTime() ?? candidate.Modified;
+                readable.Add((candidate.Path, loaded, dropped, stamp, candidate.Modified));
             }
             catch (Exception ex)
             {
                 LastError = ex.Message;
                 TryLog($"не удалось прочитать {candidate.Path}: {ex.Message}");
-                if (ex is JsonException) LoadProblem = new LocText("Файл настроек повреждён, загружены запасные значения. Его копия: {0}", BackUp(candidate.Path));
-                else
-                {
-                    _unreadPath = candidate.Path;
-                    LoadProblem = new LocText("Файл настроек сейчас недоступен, загружены запасные значения: {0}", ex.Message);
-                }
+                // Для сообщения пользователю важнее самый свежий по времени файла из нечитаемых.
+                if (failed == null || candidate.Modified > failed.Value.Modified)
+                    failed = (candidate.Path, ex, candidate.Modified);
             }
         }
 
-        var defaults = new AppSettings();
-        defaults.Normalize();
-        return defaults;
+        if (readable.Count == 0)
+        {
+            if (failed is { } bad)
+            {
+                if (bad.Error is JsonException) LoadProblem = new LocText("Файл настроек повреждён, загружены запасные значения. Его копия: {0}", BackUp(bad.Path));
+                else
+                {
+                    _unreadPath = bad.Path;
+                    LoadProblem = new LocText("Файл настроек сейчас недоступен, загружены запасные значения: {0}", bad.Error.Message);
+                }
+            }
+            var defaults = new AppSettings();
+            defaults.Normalize();
+            return defaults;
+        }
+
+        // OrderByDescending устойчив: при равных штампах побеждает каталог, стоящий раньше
+        // (Roaming — основной), а не случайный порядок файловой системы.
+        var best = readable.OrderByDescending(r => r.Stamp).First();
+        LoadedFromPath = best.Path;
+        _loadedDirectory = Path.GetDirectoryName(best.Path);
+        Diag($"загружен профиль {best.Path} (штамп {best.Stamp:O}, файл изменён {best.Modified:O}); файлов {candidates.Count}, прочитано {readable.Count}"
+            + (failed is { } fail ? $"; не прочитан {fail.Path}: {fail.Error.Message}" : ""));
+
+        // Если не прочитался файл, который по времени файла свежее выбранного, сообщаем об этом:
+        // возможно, в нём были более новые настройки. Более старые сбои только пишем в журнал.
+        if (failed is { } problem && problem.Modified > best.Modified && LoadProblem.IsEmpty)
+        {
+            if (problem.Error is JsonException) LoadProblem = new LocText("Файл настроек повреждён, загружены запасные значения. Его копия: {0}", BackUp(problem.Path));
+            else
+            {
+                _unreadPath = problem.Path;
+                LoadProblem = new LocText("Файл настроек сейчас недоступен, загружены запасные значения: {0}", problem.Error.Message);
+            }
+        }
+
+        if (best.Dropped.Count > 0)
+        {
+            string copy = BackUp(best.Path);
+            LoadProblem = new LocText("Часть настроек не прочиталась и сброшена: {0}. Копия прежнего файла: {1}", string.Join(", ", best.Dropped), copy);
+            // Иначе та же копия и то же сообщение появлялись бы при каждом запуске.
+            if (copy != "—") Save(best.Settings);
+        }
+        return best.Settings;
+    }
+
+    /// <summary>
+    /// Закрепляет действующий профиль в основном каталоге (первый кандидат), если он прочитан
+    /// из запасного. Иначе сохранения уходят в запасной файл, а после перезагрузки старый файл
+    /// в основном каталоге может снова оказаться свежее (или равнее) и профили разойдутся.
+    /// При неудаче остаёмся на рабочем каталоге — настройки продолжат сохраняться туда.
+    /// </summary>
+    public bool TryUsePrimary(AppSettings settings)
+    {
+        if (_loadedDirectory == null || _directories.Count == 0) return false;
+        string primary = _directories[0];
+        if (string.Equals(_loadedDirectory, primary, StringComparison.OrdinalIgnoreCase)) return true;
+        LastSavePath = null;
+        LastError = null;
+        string json;
+        try { json = JsonSerializer.Serialize(settings, Options); }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            TryLog("сериализация: " + ex.Message);
+            return false;
+        }
+        if (TrySaveTo(primary, json))
+        {
+            _loadedDirectory = primary;
+            Diag($"профиль перенесён в основной каталог {primary} (был {LoadedFromPath})");
+            return true;
+        }
+        Diag($"не удалось перенести профиль в основной каталог {primary}: {LastError}");
+        return false;
     }
 
     /// <summary>Файл бывает кратко занят антивирусом или синхронизацией — это не повод сбрасывать настройки.</summary>
@@ -141,7 +209,7 @@ public sealed class SettingsService
         for (int attempt = 1; ; attempt++)
         {
             try { return File.ReadAllText(path); }
-            catch (IOException) when (attempt < 5) { Thread.Sleep(100 * attempt); }
+            catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) && attempt < 5) { Thread.Sleep(100 * attempt); }
         }
     }
 
@@ -186,6 +254,9 @@ public sealed class SettingsService
     {
         LastSavePath = null;
         LastError = null;
+        // Штамп — единственный надёжный признак свежести профиля: время файла меняют
+        // копирование, синхронизация и переустановка, а штамп меняется только при сохранении.
+        settings.SavedAtUtc = DateTime.UtcNow;
         string json;
         try { json = JsonSerializer.Serialize(settings, Options); }
         catch (Exception ex)
@@ -197,30 +268,36 @@ public sealed class SettingsService
 
         foreach (var dir in SaveOrder())
         {
-            string tmp = Path.Combine(dir, FileName + "." + Environment.ProcessId + ".tmp");
-            try
-            {
-                Directory.CreateDirectory(dir);
-                // Пишем во временный файл в том же каталоге, затем атомарно заменяем основной:
-                // сбой питания или закрытие окна посреди записи не оставит обрезанный JSON.
-                File.WriteAllText(tmp, json, Utf8NoBom);
-                if (_unreadPath != null)
-                {
-                    if (string.Equals(_unreadPath, Path.Combine(dir, FileName), StringComparison.OrdinalIgnoreCase)) BackUp(_unreadPath);
-                    _unreadPath = null;
-                }
-                File.Move(tmp, Path.Combine(dir, FileName), overwrite: true);
-                LastSavePath = Path.Combine(dir, FileName);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                LastError = ex.Message;
-                TryLog($"не удалось сохранить в {dir}: {ex.Message}");
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
-            }
+            if (TrySaveTo(dir, json)) return true;
         }
         return false;
+    }
+
+    private bool TrySaveTo(string dir, string json)
+    {
+        string tmp = Path.Combine(dir, FileName + "." + Environment.ProcessId + ".tmp");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            // Пишем во временный файл в том же каталоге, затем атомарно заменяем основной:
+            // сбой питания или закрытие окна посреди записи не оставит обрезанный JSON.
+            File.WriteAllText(tmp, json, Utf8NoBom);
+            if (_unreadPath != null)
+            {
+                if (string.Equals(_unreadPath, Path.Combine(dir, FileName), StringComparison.OrdinalIgnoreCase)) BackUp(_unreadPath);
+                _unreadPath = null;
+            }
+            File.Move(tmp, Path.Combine(dir, FileName), overwrite: true);
+            LastSavePath = Path.Combine(dir, FileName);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.Message;
+            TryLog($"не удалось сохранить в {dir}: {ex.Message}");
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            return false;
+        }
     }
 
     /// <summary>Каталог, откуда прочитан профиль, пробуем первым; остальные — запасные.</summary>
@@ -236,6 +313,27 @@ public sealed class SettingsService
         try
         {
             string log = Path.Combine(Path.GetTempPath(), "SysPulse-settings.log");
+            File.AppendAllText(log, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}", Utf8NoBom);
+        }
+        catch { }
+        Diag(message);
+    }
+
+    // Отдельный журнал рядом с autostart.log: TEMP у бут-процесса может быть недоступен,
+    // а LocalAppData\SysPulse — тот каталог, куда пишет и автослужба.
+    private static void Diag(string message)
+    {
+        try
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SysPulse");
+            Directory.CreateDirectory(dir);
+            string log = Path.Combine(dir, "settings.log");
+            try
+            {
+                var info = new FileInfo(log);
+                if (info.Exists && info.Length > 64 * 1024) File.Delete(log);
+            }
+            catch { }
             File.AppendAllText(log, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}", Utf8NoBom);
         }
         catch { }

@@ -91,6 +91,42 @@ internal static class SafetyTests
             T.Check(reloaded.Language == "en", "settings: the saved change is read back");
         }
         finally { try { Directory.Delete(root, recursive: true); } catch { } }
+
+        // Штамп сохранения важнее времени изменения файла: копирование, синхронизация и
+        // переустановка меняют mtime, и старый профиль в Roaming мог «перебить» свежий
+        // после перезагрузки Windows.
+        string stampRoot = Path.Combine(Path.GetTempPath(), "syspulse-settings-stamp-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string primary = Path.Combine(stampRoot, "roaming"), fallback = Path.Combine(stampRoot, "local");
+            Directory.CreateDirectory(primary);
+            Directory.CreateDirectory(fallback);
+            File.WriteAllText(Path.Combine(primary, "settings.json"), """{"Language":"de","SavedAtUtc":"2026-01-01T10:00:00Z"}""");
+            File.WriteAllText(Path.Combine(fallback, "settings.json"), """{"Language":"ja","SavedAtUtc":"2026-01-01T12:00:00Z"}""");
+            File.SetLastWriteTimeUtc(Path.Combine(primary, "settings.json"), new DateTime(2026, 1, 1, 13, 0, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(Path.Combine(fallback, "settings.json"), new DateTime(2026, 1, 1, 11, 0, 0, DateTimeKind.Utc));
+            var store = new SettingsService(new[] { primary, fallback });
+            var loaded = store.Load();
+            T.Check(loaded.Language == "ja" && store.LoadedFromPath == Path.Combine(fallback, "settings.json"),
+                "settings: the newer save stamp wins over a newer file time");
+
+            // Профиль из запасного каталога закрепляется в основном, чтобы после перезагрузки
+            // снова не выбрался старый файл, а сохранения шли в тот же каталог.
+            bool adopted = store.TryUsePrimary(loaded);
+            string primaryText = File.ReadAllText(Path.Combine(primary, "settings.json"));
+            string fallbackText = File.ReadAllText(Path.Combine(fallback, "settings.json"));
+            T.Check(adopted && primaryText.Contains("\"ja\"") && fallbackText.Contains("\"ja\""),
+                "settings: the loaded fallback profile is copied to the primary folder");
+            loaded.Language = "en";
+            T.Check(store.Save(loaded) && store.LastSavePath == Path.Combine(primary, "settings.json")
+                && File.ReadAllText(Path.Combine(primary, "settings.json")).Contains("\"en\"")
+                && !File.ReadAllText(Path.Combine(fallback, "settings.json")).Contains("\"en\""),
+                "settings: after consolidating, saves stay in the primary folder");
+            var round = new SettingsService(new[] { primary, fallback }).Load();
+            T.Check(round.Language == "en" && round.SavedAtUtc is { Kind: DateTimeKind.Utc },
+                "settings: the save stamp is stored and read back");
+        }
+        finally { try { Directory.Delete(stampRoot, recursive: true); } catch { } }
     }
 
     private sealed class FakeFan : IGpuFanDevice

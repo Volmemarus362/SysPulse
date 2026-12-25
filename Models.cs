@@ -182,6 +182,10 @@ public sealed class AppSettings
     public List<GameProfileConfig> GameProfiles { get; set; } = new();
 
 
+    /// <summary>Момент последнего сохранения профиля (UTC). По нему выбирается самый свежий файл:
+    /// время изменения файла меняется при копировании, синхронизации и переустановке.</summary>
+    public DateTime? SavedAtUtc { get; set; }
+
     public string LastCsvDirectory { get; set; } = "";
 
     public static List<FanCurvePointDto> DefaultCustomFanCurve() => new()

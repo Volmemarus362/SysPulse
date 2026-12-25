@@ -100,6 +100,10 @@ public partial class App : Application
         // снимаем её со своей папки, иначе Windows спрашивает снова при каждом запуске.
         ZoneUnblocker.TryClearOwnDirectory();
         _settings = _store.Load();
+        // Если профиль пришёл из запасного каталога (например, после сбоя записи в Roaming),
+        // закрепляем его в основном: иначе сохранения уйдут в запасной файл, а после
+        // перезагрузки старый файл в основном каталоге мог бы снова «перебить» свежий.
+        _store.TryUsePrimary(_settings);
         ApplyPotatoProfile();
         // Первый запуск — на языке Windows, если он есть среди переводов; иначе по-английски.
         if (firstRun) _settings.Language = Loc.FromSystem();
