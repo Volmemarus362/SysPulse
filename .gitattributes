@@ -1,3 +1,4 @@
+# PulseEye — line endings and binary files
 * text=auto
 *.cs text eol=crlf
 *.xaml text eol=crlf

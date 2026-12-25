@@ -1,4 +1,4 @@
-# Build output
+# PulseEye — build output and local files
 bin/
 obj/
 publish/

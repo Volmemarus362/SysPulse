@@ -1,3 +1,4 @@
+// PulseEye — WPF theme resource locations.
 using System.Windows;
 
 [assembly:ThemeInfo(
